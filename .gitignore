@@ -8,3 +8,6 @@ dist/
 .vs/
 .idea/
 .vscode/
+_backups/
+_to_delete/
+*.psd

@@ -1693,14 +1693,14 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.marquee = loadAsset(renderer, "stage1-marquee-v2.png");
   assets.ferrisWheel = loadAsset(renderer, "stage1-ferris-wheel.png");
   assets.ferrisGondola = loadAsset(renderer, "stage1-ferris-gondola.png");
-  assets.riderRunA = loadAsset(renderer, "stage1-rider-run-a-hd.png");
-  assets.riderRunB = loadAsset(renderer, "stage1-rider-run-b-hd.png");
-  assets.riderRunC = loadAsset(renderer, "stage1-rider-run-c-hd.png");
+  assets.riderRunA = loadAsset(renderer, "stage1-rider-run-a-v3.png");
+  assets.riderRunB = loadAsset(renderer, "stage1-rider-run-b-v3.png");
+  assets.riderRunC = loadAsset(renderer, "stage1-rider-run-c-v3.png");
   // Backward walk poses E/F ($EEA6 table): the walking lion from the
   // lion-walk atlas carrying the production Charlie/saddle cut from Run A.
-  assets.riderBackE = loadAsset(renderer, "stage1-rider-back-e-hd.png");
-  assets.riderBackF = loadAsset(renderer, "stage1-rider-back-f-hd.png");
-  assets.burnRider = loadAsset(renderer, "stage1-burn-rider-v1.png");
+  assets.riderBackE = loadAsset(renderer, "stage1-rider-back-e-v3.png");
+  assets.riderBackF = loadAsset(renderer, "stage1-rider-back-f-v3.png");
+  assets.burnRider = loadAsset(renderer, "stage1-burn-rider-v3.png");
   assets.hoop = loadAsset(renderer, "stage1-hoop.png");
   assets.hoopFlare = loadAsset(renderer, "stage1-hoop-flare.png");
   assets.props = loadAsset(renderer, "stage1-props.png");
@@ -1712,7 +1712,7 @@ Assets loadAssets(SDL_Renderer* renderer) {
       loadAsset(renderer, "stage1-extra-charlie-hang-v1.png");
   assets.goalPlatform = loadAsset(renderer, "stage1-goal-platform-v4.png");
   assets.finishRider =
-      loadAsset(renderer, "stage1-finish-rider-v2.png");
+      loadAsset(renderer, "stage1-finish-rider-v3.png");
   assets.eventSelectProps =
       loadAsset(renderer, "event-select-props-v3.png");
   assets.eventSelectChosen =
@@ -1720,11 +1720,11 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.stage2Charlie =
       loadAsset(renderer, "stage2-charlie-sheet-v1.png");
   assets.stage2CharlieWalk =
-      loadAsset(renderer, "stage2-charlie-walk-9-v4.png");
+      loadAsset(renderer, "stage2-charlie-walk-9-v5.png");
   assets.stage2CharlieJump =
-      loadAsset(renderer, "stage2-charlie-jump-10-v4.png");
+      loadAsset(renderer, "stage2-charlie-jump-10-v5.png");
   assets.stage2CharliePoses =
-      loadAsset(renderer, "stage2-charlie-poses-4-v4.png");
+      loadAsset(renderer, "stage2-charlie-poses-4-v5.png");
   assets.stage2BrownWalk =
       loadAsset(renderer, "stage2-brown-walk-4-v3.png");
   assets.stage2PurpleWalk =
@@ -1737,24 +1737,24 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.stage2CharlieCells =
       measureSheetCells("stage2-charlie-sheet-v1.png", 3, 2);
   assets.stage2CharlieWalkCells =
-      measureSheetCells("stage2-charlie-walk-9-v4.png", 9, 1);
+      measureSheetCells("stage2-charlie-walk-9-v5.png", 9, 1);
   assets.stage2CharlieJumpCells =
-      measureSheetCells("stage2-charlie-jump-10-v4.png", 10, 1);
+      measureSheetCells("stage2-charlie-jump-10-v5.png", 10, 1);
   assets.stage2CharliePosesCells =
-      measureSheetCells("stage2-charlie-poses-4-v4.png", 4, 1);
+      measureSheetCells("stage2-charlie-poses-4-v5.png", 4, 1);
   assets.stage2BrownCells = measureSheetCells("stage2-brown-walk-4-v3.png", 4, 1);
   assets.stage2PurpleCells =
       measureSheetCells("stage2-purple-walk-4-v3.png", 4, 1);
   assets.stage2PurpleJumpCells =
       measureSheetCells("stage2-purple-leap-3-v3.png", 3, 1);
   assets.stage3Charlie =
-      loadAsset(renderer, "stage3-charlie-bounce-12-v4.png");
+      loadAsset(renderer, "stage3-charlie-bounce-13-v5.png");
   assets.stage3CharlieCells =
-      measureSheetCells("stage3-charlie-bounce-12-v4.png", 12, 1);
+      measureSheetCells("stage3-charlie-bounce-13-v5.png", 13, 1);
   assets.stage3CharlieVertical =
-      loadAsset(renderer, "stage3-charlie-vertical-12-v4.png");
+      loadAsset(renderer, "stage3-charlie-vertical-7-v5.png");
   assets.stage3CharlieVerticalCells =
-      measureSheetCells("stage3-charlie-vertical-12-v4.png", 12, 1);
+      measureSheetCells("stage3-charlie-vertical-7-v5.png", 7, 1);
   assets.stage3CharlieRoofHead =
       loadAsset(renderer, "stage3-charlie-roof-head-4-v2.png");
   assets.stage3Tambourine =
@@ -1779,24 +1779,24 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.stage4Charlie = loadAsset(renderer, "stage4-charlie-12-v2.png");
   assets.stage4CharlieCells = measureSheetCells("stage4-charlie-12-v2.png", 4, 3);
   assets.stage4Ball = loadAsset(renderer, "stage4-ball-centered-v2.png");
-  assets.stage5Pony = loadAsset(renderer, "stage5-pony-8-v1.png");
+  assets.stage5Pony = loadAsset(renderer, "stage5-pony-4-v3.png");
   assets.stage5Springboard = loadAsset(renderer, "stage5-springboard-v1.png");
   assets.stage6Trapeze = loadAsset(renderer, "stage6-trapeze-v1.png");
   assets.stage6Trampoline = loadAsset(renderer, "stage6-trampoline-v1.png");
-  assets.stage5CharlieRide = loadAsset(renderer, "stage5-charlie-ride-4-v3.png");
-  assets.stage5CharlieLeap = loadAsset(renderer, "stage5-charlie-leap-6-v1.png");
+  assets.stage5CharlieRide = loadAsset(renderer, "stage5-charlie-rope-ride-4-v5.png");
+  assets.stage5CharlieLeap = loadAsset(renderer, "stage5-charlie-jump-4-v6.png");
   assets.stage5CharlieFall = loadAsset(renderer, "stage5-charlie-fall-4-v1.png");
-  assets.stage5CharlieSit = loadAsset(renderer, "stage5-charlie-sit-1-v2.png");
-  assets.stage5CharlieSitCells = measureSheetCells("stage5-charlie-sit-1-v2.png", 1, 1);
+  assets.stage5CharlieSit = loadAsset(renderer, "stage5-charlie-sit-1-v6.png");
+  assets.stage5CharlieSitCells = measureSheetCells("stage5-charlie-sit-1-v6.png", 1, 1);
   assets.stage6CharlieHang = loadAsset(renderer, "stage6-charlie-hang-6-v3.png");
-  assets.stage6CharlieTumble = loadAsset(renderer, "stage6-charlie-tumble-6-v1.png");
-  assets.stage6CharlieFloor = loadAsset(renderer, "stage6-charlie-floor-4-v1.png");
-  assets.stage5CharlieRideCells = measureSheetCells("stage5-charlie-ride-4-v3.png", 4, 1);
-  assets.stage5CharlieLeapCells = measureSheetCells("stage5-charlie-leap-6-v1.png", 6, 1);
+  assets.stage6CharlieTumble = loadAsset(renderer, "stage6-charlie-tumble-6-v3.png");
+  assets.stage6CharlieFloor = loadAsset(renderer, "stage6-charlie-floor-7-v2.png");
+  assets.stage5CharlieRideCells = measureSheetCells("stage5-charlie-rope-ride-4-v5.png", 4, 1);
+  assets.stage5CharlieLeapCells = measureSheetCells("stage5-charlie-jump-4-v6.png", 4, 1);
   assets.stage5CharlieFallCells = measureSheetCells("stage5-charlie-fall-4-v1.png", 4, 1);
   assets.stage6CharlieHangCells = measureSheetCells("stage6-charlie-hang-6-v3.png", 6, 1);
-  assets.stage6CharlieTumbleCells = measureSheetCells("stage6-charlie-tumble-6-v1.png", 6, 1);
-  assets.stage6CharlieFloorCells = measureSheetCells("stage6-charlie-floor-4-v1.png", 4, 1);
+  assets.stage6CharlieTumbleCells = measureSheetCells("stage6-charlie-tumble-6-v3.png", 6, 1);
+  assets.stage6CharlieFloorCells = measureSheetCells("stage6-charlie-floor-7-v2.png", 7, 1);
   assets.stage6Tub = loadAsset(renderer, "stage6-tub-v2.png");
   assets.floorSign = loadAsset(renderer, "floor-sign-v1.png");
   {
@@ -1815,8 +1815,8 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.stage6Girl = loadAsset(renderer, "stage6-girl-4-v2.png");
   assets.stage6CatcherCells = measureSheetCells("stage6-catcher-3-v3.png", 3, 1);
   assets.stage6GirlCells = measureSheetCells("stage6-girl-4-v2.png", 4, 1);
-  assets.stage6Kiss = loadAsset(renderer, "stage6-kiss-6-v3.png");
-  assets.stage6KissCells = measureSheetCells("stage6-kiss-6-v3.png", 6, 1);
+  assets.stage6Kiss = loadAsset(renderer, "stage6-kiss-6-v4.png");
+  assets.stage6KissCells = measureSheetCells("stage6-kiss-6-v4.png", 6, 1);
   if (!assets.arena || !assets.marquee || !assets.ferrisWheel ||
       !assets.ferrisGondola || !assets.riderRunA || !assets.riderRunB ||
       !assets.riderRunC ||
@@ -7528,12 +7528,15 @@ RenderSurface buildRenderSurface(SDL_Renderer* renderer, SDL_Window* window,
   }
 
   RenderSurface surface;
-  surface.destination = {
-      (outputWidth - destinationWidth) / 2,
-      (outputHeight - destinationHeight) / 2,
-      destinationWidth,
-      destinationHeight,
-  };
+  // SDL rotates the copy about the centre of its destination rectangle, so
+  // a quarter turn needs the rectangle in the portrait (pre-rotation) shape.
+  surface.destination = rotated
+      ? SDL_Rect{(outputWidth - destinationHeight) / 2,
+                 (outputHeight - destinationWidth) / 2,
+                 destinationHeight, destinationWidth}
+      : SDL_Rect{(outputWidth - destinationWidth) / 2,
+                 (outputHeight - destinationHeight) / 2,
+                 destinationWidth, destinationHeight};
   surface.width = rotated ? destinationHeight : destinationWidth;
   surface.height = rotated ? destinationWidth : destinationHeight;
   surface.width = std::max(surface.width, 240);
@@ -8124,7 +8127,7 @@ void drawCourseMarkers(SDL_Renderer* renderer, const Game& game,
 }
 
 void drawFinishRider(SDL_Renderer* renderer, SDL_Texture* finishTexture,
-                     float screenX, int goalFrame) {
+                     float screenX, int goalFrame, float sizeScale) {
   if (!finishTexture) return;
   int textureWidth = 0;
   int textureHeight = 0;
@@ -8144,13 +8147,16 @@ void drawFinishRider(SDL_Renderer* renderer, SDL_Texture* finishTexture,
       static_cast<float>(goalFrame) / 18.0F, 0.0F, 1.0F);
   const float arrivalX = (1.0F - landingProgress) * -26.0F;
   const float arrivalY = (1.0F - landingProgress) * -19.0F;
+  // U/D size scale grows the composite about its feet on the cushion.
+  const float finishW = kFinishWidth * sizeScale;
+  const float finishH = kFinishHeight * sizeScale;
   const SDL_FRect destination{
-      screenX - kFinishWidth * 0.5F + arrivalX,
+      screenX - finishW * 0.5F + arrivalX,
       // The generated sheet has a few transparent pixels below the paws.
       // Lower the composite onto the visible green cushion instead of
       // aligning that transparent source edge to the platform rectangle.
-      kGoalPlatformTop - kFinishHeight + 12.0F + arrivalY,
-      kFinishWidth, kFinishHeight};
+      kGoalPlatformTop + 12.0F - finishH + arrivalY,
+      finishW, finishH};
   SDL_RenderCopyF(renderer, finishTexture, &source, &destination);
 }
 
@@ -8411,7 +8417,8 @@ void drawLionAndRider(SDL_Renderer* renderer, float screenX, float groundY,
                       SDL_Texture* riderRunC, SDL_Texture* riderBackE,
                       SDL_Texture* riderBackF,
                       bool /*lionOnlyTest*/, float runSpeed, bool grounded,
-                      bool facingRight, Level1RiderState riderState) {
+                      bool facingRight, Level1RiderState riderState,
+                      float sizeScale) {
   (void)timeSeconds;
   (void)lowDetail;
   (void)runSpeed;
@@ -8462,8 +8469,9 @@ void drawLionAndRider(SDL_Renderer* renderer, float screenX, float groundY,
     // same Charlie, so they get a further 9 % to keep the lion one size as
     // he backs up (Run A, E, F in turn).
     const bool backing = riderTexture == riderBackE || riderTexture == riderBackF;
-    const float grow = (riderTexture == riderRunA || backing ? 125.0F / 117.0F : 1.0F) *
-                       (backing ? 1.09F : 1.0F);
+    // The v3 frames are already one size (tools/build_stage1_riders_v3.py).
+    (void)backing;
+    const float grow = sizeScale;  // U/D resize, about the lion's feet
     const SDL_FRect destination{screenX + 10.0F - visualAnchorX * grow,
                                 groundY - visualAnchorY * grow,
                                 kRenderWidth * grow, kRenderHeight * grow};
@@ -8543,7 +8551,8 @@ void drawLionAndRider(SDL_Renderer* renderer, float screenX, float groundY,
 }
 
 void drawBurningRider(SDL_Renderer* renderer, float screenX, float groundY,
-                      SDL_Texture* burnTexture, int crashFrame) {
+                      SDL_Texture* burnTexture, int crashFrame,
+                      float sizeScale) {
   if (!burnTexture) return;
 
   int textureWidth = 0;
@@ -8554,8 +8563,8 @@ void drawBurningRider(SDL_Renderer* renderer, float screenX, float groundY,
   const int frame = (crashFrame / 4) % 4;
   const SDL_Rect source{frame * cellWidth, 0, cellWidth, textureHeight};
   constexpr std::array<float, 4> kFrameBottoms{
-      383.0F, 401.0F, 402.0F, 351.0F};
-  constexpr float kBurnWidth = 108.0F;
+      458.0F, 458.0F, 458.0F, 458.0F};
+  const float kBurnWidth = 148.0F * sizeScale;
   const float burnHeight =
       kBurnWidth * static_cast<float>(textureHeight) /
       static_cast<float>(cellWidth);
@@ -9568,16 +9577,25 @@ void drawLevel3Charlie(SDL_Renderer* renderer, const Game& game,
                              : SDL_FLIP_NONE);
         return;
       }
-      frame = 0;
+      // After the flip he drops with his arms up; the landing resets the
+      // pose clock, so the crouch only shows at the next launch.
+      frame = 2;
       break;
     }
     case Level3Pose::Stationary:
       texture = assets.stage3CharlieVertical;
       cells = &assets.stage3CharlieVerticalCells;
-      if (poseFrame < 24) {
-        frame = std::min(poseFrame / 4, 3);
+      // Steady poses instead of the board's two-cell flutter: the cartoon
+      // arms read as flapping at 4-frame alternation.  Squash, push off,
+      // arms up while rising, then the star spread for the fall.
+      if (poseFrame < 4) {
+        frame = 0;
+      } else if (poseFrame < 8) {
+        frame = 1;
+      } else if (poseFrame < 24) {
+        frame = 2;
       } else {
-        frame = ((poseFrame / 4) & 1) == 0 ? 4 : 6;
+        frame = 3;
       }
       break;
     case Level3Pose::Cheer:
@@ -9589,7 +9607,7 @@ void drawLevel3Charlie(SDL_Renderer* renderer, const Game& game,
       baseline += 10.0F * kLevel3RowScale + 22.0F;
       break;
     case Level3Pose::Fallen:
-      frame = struck ? 10 : 9;
+      frame = struck ? 12 : 9;
       break;
     case Level3Pose::Roof:
       return;
@@ -9958,7 +9976,8 @@ void drawStage3Scene(SDL_Renderer* renderer, const Game& game,
       (game.level3State == 8 || game.scene == Scene::Crashed)) {
     const int roofFrame = std::min(game.level3PoseFrame / 5, 3);
     drawSheetFrame(renderer, assets.stage3CharlieRoofHead, 4, 1, roofFrame,
-                   playerScreenX, 132.0F, 78.0F, 70.0F);
+                   playerScreenX, 132.0F, 78.0F * game.charlieScale,
+                   70.0F * game.charlieScale);
   }
   if (game.level3State == 8 || (game.scene == Scene::Crashed && !restarting)) {
     drawCrowdOhNo(renderer);
@@ -10114,8 +10133,8 @@ void drawStage4Scene(SDL_Renderer* renderer, const Game& game,
       drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
                      2, playerX, feetY, unit);
     } else {
-      drawStage2Pose(renderer, assets.stage5CharlieFall, assets.stage5CharlieFallCells,
-                     0, playerX, feetY, unit);
+      drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
+                     4, playerX, feetY, unit);
     }
     return;
   }
@@ -10369,7 +10388,7 @@ void renderScene(SDL_Renderer* renderer, const Game& game,
             static_cast<float>(interpolation);
     if (game.scene == Scene::Goal && assets.finishRider) {
       drawFinishRider(renderer, assets.finishRider, playerWorldX - camera,
-                      game.goalFrame);
+                      game.goalFrame, game.charlieScale);
     } else if (!(game.scene == Scene::Crashed &&
                  game.crashFrame < kCrashBurnFrames && assets.burnRider)) {
       drawLionAndRider(renderer, playerWorldX - camera, playerY, timeSeconds,
@@ -10377,7 +10396,8 @@ void renderScene(SDL_Renderer* renderer, const Game& game,
                        assets.riderRunB, assets.riderRunC, assets.riderBackE,
                        assets.riderBackF, game.lionOnlyTest,
                        game.player.runSpeed, game.player.grounded,
-                       game.player.facingRight, game.level1RiderState);
+                       game.player.facingRight, game.level1RiderState,
+                       game.charlieScale);
     }
     for (const auto& hoop : game.hoops) {
       if (!hoop.active || hoop.kind != Level1HoopKind::Large) continue;
@@ -10390,7 +10410,7 @@ void renderScene(SDL_Renderer* renderer, const Game& game,
     if (game.scene == Scene::Crashed &&
         game.crashFrame < kCrashBurnFrames) {
       drawBurningRider(renderer, playerWorldX - camera, playerY,
-                       assets.burnRider, game.crashFrame);
+                       assets.burnRider, game.crashFrame, game.charlieScale);
     }
     if (game.scene == Scene::Goal) {
       drawGoalPresentation(renderer, game, assets.bird, assets.rewardBag,
@@ -11238,7 +11258,10 @@ int main(int argc, char** argv) {
             jumpQueued = true;
           }
         }
-      } else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+      } else if (event.type == SDL_KEYDOWN &&
+                 (!event.key.repeat || event.key.keysym.sym == SDLK_u ||
+                  event.key.keysym.sym == SDLK_d)) {
+        // Holding U or D keeps resizing Charlie.
         switch (event.key.keysym.sym) {
           case SDLK_ESCAPE:
             if (game.scene == Scene::GameOver) {

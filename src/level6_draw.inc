@@ -29,8 +29,10 @@ constexpr float kHandsRowOffset = 1.0F;
 // The v3 hang set (Gemini, art/source/incoming/charlie-hang-sheet-gemini-01.jpeg)
 // is 594 px from fists to toes; at 31 rows his body keeps the size of the
 // other Event 6 poses with the arms added on top.
-constexpr float kCharlieHangUnit = 31.0F * kLevel3RowScale / 594.0F;
+constexpr float kCharlieHangUnit = 31.0F * kLevel3RowScale / 594.0F * 1.35F;
 constexpr float kCharlieStandUnit = 27.0F * kLevel3RowScale / 222.0F;
+// U / D resize Charlie here too; drawStage6Scene copies game.charlieScale.
+inline float gUserScale = 1.0F;
 // The catcher, knees on the bar to fingertips; the board hangs her 20 rows,
 // the painted one is a head taller so she reads at Charlie's scale.
 constexpr float kCatcherLengthRows = 30.0F;
@@ -73,11 +75,12 @@ inline void drawCharlie(SDL_Renderer* renderer, const Assets& assets, int code,
   // row of the lower cells + 16, centred two columns past the record.
   const float centerX = (static_cast<float>(col) + 2.0F) * scale;
   const float feetY = level3RowToY(static_cast<float>(row) + 32.0F);
-  const float unit = kCharlieStandUnit;
+  // The floor, jump and tumble art is drawn at the hanging Charlie's scale.
+  const float unit = kCharlieStandUnit * gUserScale * 1.3F;
   if (code >= 0x95 && code <= 0xac) {
     // The finale's tumble: six somersault frames, 24 rows across.
     drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
-                   (code - 0x95) % 6, centerX + 2.0F * scale, feetY - 4.0F, unit);
+                   (code - 0x95) % 6, centerX + 2.0F * scale, feetY - 4.0F, unit * 1.15F);
     return;
   }
   switch (code) {
@@ -100,18 +103,18 @@ inline void drawCharlie(SDL_Renderer* renderer, const Assets& assets, int code,
         swingAngle = grip->angle;
       }
       drawPoseFromTop(renderer, assets.stage6CharlieHang, assets.stage6CharlieHangCells,
-                      frame, handsX, handsY, kCharlieHangUnit,
+                      frame, handsX, handsY, kCharlieHangUnit * gUserScale,
                       static_cast<double>(swingAngle));
       return;
     }
     case 0xf8:
       // Airborne after a release: tucked, 16 rows tall around the record.
-      drawStage2Pose(renderer, assets.stage5CharlieLeap, assets.stage5CharlieLeapCells,
-                     3, centerX, level3RowToY(static_cast<float>(row) + 20.0F),
-                     unit * 0.8F);
+      drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
+                     1, centerX, level3RowToY(static_cast<float>(row) + 20.0F),
+                     unit * 1.0F);
       return;
     case 0x29:
-      drawStage2Pose(renderer, assets.stage5CharlieLeap, assets.stage5CharlieLeapCells,
+      drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
                      2, centerX, feetY, unit);
       return;
     case 0x2d:   // flat on the floor
@@ -125,16 +128,16 @@ inline void drawCharlie(SDL_Renderer* renderer, const Assets& assets, int code,
     case 0x76: case 0x7e:   // on the goal platform (the cabinet's bag pose)
       // His partner is in his arms here, not the bag: wave with the other
       // cheer pose so the two alternate.
-      drawStage2Pose(renderer, assets.stage5CharlieFall, assets.stage5CharlieFallCells,
-                     0, centerX, feetY, unit);
+      drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
+                     4, centerX, feetY, unit);
       return;
     case 0x74: case 0x7c: case 0xad: case 0xb1:   // cheering
       drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
                      2, centerX, feetY, unit);
       return;
     case 0x2e:
-      drawStage2Pose(renderer, assets.stage5CharlieFall, assets.stage5CharlieFallCells,
-                     0, centerX, feetY, unit);
+      drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
+                     4, centerX, feetY, unit);
       return;
     default:
       drawStage2Pose(renderer, assets.stage2CharlieWalk, assets.stage2CharlieWalkCells,
@@ -404,6 +407,7 @@ void drawStage6Scene(SDL_Renderer* renderer, const Game& game,
                      const Assets& assets, double timeSeconds,
                      double interpolation) {
   using l6draw::rd;
+  l6draw::gUserScale = game.charlieScale;
   const Level6& l = game.level6;
   const float camera = game.previousCameraX +
                        (game.cameraX - game.previousCameraX) *

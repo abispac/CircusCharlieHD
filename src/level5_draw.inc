@@ -128,12 +128,44 @@ void drawStage5Pony(SDL_Renderer* renderer, const Assets& assets,
   const float ponyCenter = (static_cast<float>(l5.ponyCol) + 8.0F) * scale;
   const float ponyBottom = level3RowToY(static_cast<float>(l5.ponyRow) + 30.0F);
   if (assets.stage5Pony) {
-    drawSheetFrame(renderer, assets.stage5Pony, 4, 2, gait * 2, ponyCenter,
-                   ponyBottom, width * 1.08F, height * 1.08F);
+    const float drawWidth = width * 1.35F;
+    drawSheetFrame(renderer, assets.stage5Pony, 4, 1, gait % 4, ponyCenter,
+                   ponyBottom, drawWidth, drawWidth * 340.0F / 488.0F);
     return;
   }
   fillRect(renderer, centerX - width * 0.5F, bottomY - height * 0.6F, width,
            height * 0.6F, color(240, 240, 240));
+}
+
+// A twisted rope as a chain of dabs along a quadratic curve: dark outline,
+// then two tan strands alternating along its length.
+void drawStage5Rope(SDL_Renderer* renderer, float ax, float ay, float bx,
+                    float by, float sag) {
+  const float midX = (ax + bx) * 0.5F;
+  const float midY = (ay + by) * 0.5F + sag;
+  float prevX = ax;
+  float prevY = ay;
+  for (int step = 1; step <= 12; ++step) {
+    const float t = static_cast<float>(step) / 12.0F;
+    const float u = 1.0F - t;
+    const float x = u * u * ax + 2.0F * u * t * midX + t * t * bx;
+    const float y = u * u * ay + 2.0F * u * t * midY + t * t * by;
+    for (int dab = 0; dab <= 3; ++dab) {
+      const float k = static_cast<float>(dab) / 3.0F;
+      const float dx = prevX + (x - prevX) * k;
+      const float dy = prevY + (y - prevY) * k;
+      filledCircle(renderer, dx, dy, 1.7F, color(70, 44, 22));
+    }
+    for (int dab = 0; dab <= 3; ++dab) {
+      const float k = static_cast<float>(dab) / 3.0F;
+      const float dx = prevX + (x - prevX) * k;
+      const float dy = prevY + (y - prevY) * k;
+      filledCircle(renderer, dx, dy, 1.0F,
+                   (step & 1) ? color(196, 156, 100) : color(166, 124, 74));
+    }
+    prevX = x;
+    prevY = y;
+  }
 }
 
 // Charlie by his leading cell code:
@@ -144,7 +176,7 @@ void drawStage5Pony(SDL_Renderer* renderer, const Assets& assets,
 //   $95-$AC          the tumble after a double bounce  -> the roll
 //   $AD/$B1          cheering on the goal stand        -> cheer
 void drawStage5Charlie(SDL_Renderer* renderer, const Assets& assets,
-                       const Level5& l5) {
+                       const Level5& l5, float charlieScale) {
   if (l5.chCol == 0 && l5.chRow == 0) return;
   const float scale = kSourceToWorldX;
   // Measured on MAME: riding, Charlie's pixels span columns $6 - 9 .. $6 + 9
@@ -154,12 +186,25 @@ void drawStage5Charlie(SDL_Renderer* renderer, const Assets& assets,
   const float centerX = static_cast<float>(l5.chCol) * scale;
   const float feetY = level3RowToY(static_cast<float>(l5.chRow) + 29.0F);
   const int code = l5.chCode;
-  const float unit = 27.0F * kLevel3RowScale / 222.0F;
+  const float unit = 27.0F * kLevel3RowScale / 222.0F * charlieScale;
+  // The pony's head and neck: ahead of its centre, a little under the saddle
+  // line.  The rope is tied there.
+  const float ponyCenter = (static_cast<float>(l5.ponyCol) + 8.0F) * scale;
+  const float ponyBottom = level3RowToY(static_cast<float>(l5.ponyRow) + 30.0F);
+  const float headX = ponyCenter + 45.0F * scale * 0.41F;
+  const float headY = ponyBottom - 45.0F * scale * 1.35F * 0.565F * 0.68F;
+  const bool riding = (code & ~0x0c) == 0;
+  if (!riding && l5.ponyCol != 0 && l5.ponyCode != 0) {
+    // Off the pony (the jump, the tumble, sitting dazed) the rope stays tied
+    // to its neck and trails back over the saddle.
+    drawStage5Rope(renderer, headX, headY, headX - 26.0F * scale * 0.5F,
+                   headY - 14.0F, 9.0F);
+  }
   if (code >= 0x95 && code <= 0xac) {
     // The tumble after a double bounce: six somersault frames.
     const int step = code - 0x95;
     drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
-                   step % 6, centerX, feetY, unit);
+                   step % 6, centerX, feetY, unit * 1.3F);
     return;
   }
   if (code == 0xad || code == 0xb1) {
@@ -167,7 +212,7 @@ void drawStage5Charlie(SDL_Renderer* renderer, const Assets& assets,
     // out, swapped by $A67A every 32 frames.  The Event 3 front cells (the
     // stretched and the half-risen bounce poses) are those two.
     // The painted drum's top surface sits about 20 units under its top edge.
-    const float cheerUnit = kStage2CharlieV4UnitsPerPixel * 0.9F;
+    const float cheerUnit = kStage2CharlieV4UnitsPerPixel * 0.9F * charlieScale;
     drawStage2Pose(renderer, assets.stage3CharlieVertical, assets.stage3CharlieVerticalCells,
                    code == 0xad ? 2 : 1, centerX,
                    feetY + 3.0F * kLevel3RowScale + 20.0F, cheerUnit);
@@ -179,38 +224,50 @@ void drawStage5Charlie(SDL_Renderer* renderer, const Assets& assets,
                    0, centerX, feetY + 6.0F, unit);
     return;
   }
-  // The jump is the ball stage's: the cabinet leaps the same way on both,
-  // so the $E9B4 cells' painted frames serve here.  The rider crouches 27
-  // rows tall, which is a 33-row figure standing, so the standing frame
-  // sets that scale and the split-leg leap comes out the rider's size.
-  const SheetCells& jumpCells = assets.stage4CharlieCells;
-  const float jumpUnit =
-      jumpCells.valid() && jumpCells.bounds[0].h > 0
-          ? 33.0F * kLevel3RowScale / static_cast<float>(jumpCells.bounds[0].h)
-          : unit;
+  // The jump: take-off, the legs-split rise, the wide stride at the top and
+  // the reaching descent, painted as the same Charlie who rides.  Every cell
+  // keeps both legs apart.  The rider is a 33-row figure standing, so the
+  // 400 px standing Charlie sets the scale.
+  const SheetCells& jumpCells = assets.stage5CharlieLeapCells;
+  const float jumpUnit = 33.0F * kLevel3RowScale / 400.0F * charlieScale;
   if (code == 0x19) {
-    // Reaching for the platform edge.
-    drawStage2Pose(renderer, assets.stage4Charlie, jumpCells, 5, centerX, feetY, jumpUnit);
+    drawStage2Pose(renderer, assets.stage5CharlieLeap, jumpCells, 3, centerX, feetY, jumpUnit);
     return;
   }
   if (code == 0x29) {
-    // The leap: legs split while rising, the other split on the way down,
-    // knees bent as the cells have only just landed.
-    int frame = 6;
-    if (l5.hdRising) {
-      frame = l5.hdAir < 3 ? 8 : 5;
-    } else if (l5.hdAir < 3) {
-      frame = 8;
+    int frame = 3;
+    if (l5.hdAir < 3) {
+      frame = 0;
+    } else if (l5.hdRising) {
+      frame = l5.hdAir < 9 ? 1 : 2;
     }
-    drawStage2Pose(renderer, assets.stage4Charlie, jumpCells, frame, centerX,
+    drawStage2Pose(renderer, assets.stage5CharlieLeap, jumpCells, frame, centerX,
                    feetY + 2.0F, jumpUnit);
     return;
   }
-  // Riding: one seated pose per pony gait, rocking slightly.
+  // Riding: he stands on the pony's back, knees bending with its gait, and
+  // holds a rope that runs forward to the pony's head.  The painted cells
+  // end the rope a little below his fist; the game draws the rest.
   const int gait = (code >> 2) & 3;
   const float bob = (gait == 1 || gait == 2) ? -3.0F : 0.0F;
+  const float riderFeetY = feetY + bob;
   drawStage2Pose(renderer, assets.stage5CharlieRide, assets.stage5CharlieRideCells,
-                 gait, centerX, feetY + bob, unit);
+                 gait, centerX, riderFeetY, unit);
+  if (assets.stage5CharlieRideCells.valid() && l5.ponyCol != 0) {
+    // Where the painted rope ends inside each cell, as a fraction of the
+    // cell's pixels (tools/build_stage5_rope.py notes the measurement).
+    static constexpr float kRopeTip[4][2] = {
+        {0.986F, 0.591F}, {0.994F, 0.544F}, {0.993F, 0.521F}, {0.993F, 0.597F}};
+    const SDL_Rect& cell =
+        assets.stage5CharlieRideCells.bounds[static_cast<std::size_t>(gait)];
+    const float width = static_cast<float>(cell.w) * unit;
+    const float height = static_cast<float>(cell.h) * unit;
+    const float tipX = centerX - width * 0.5F + kRopeTip[gait][0] * width;
+    const float tipY = riderFeetY - height + kRopeTip[gait][1] * height;
+    // The pony's head and neck: ahead of its centre, a little under the
+    // saddle line.
+    drawStage5Rope(renderer, tipX, tipY, headX, headY, 3.0F);
+  }
 }
 
 // The six popup cells: the OH NO callout ($A5FE) or the GREAT / points cells
@@ -302,7 +359,7 @@ void drawStage5Scene(SDL_Renderer* renderer, const Game& game,
     drawStage5Springboard(renderer, assets, spring);
   }
   drawStage5Pony(renderer, assets, l5);
-  drawStage5Charlie(renderer, assets, l5);
+  drawStage5Charlie(renderer, assets, l5, game.charlieScale);
   drawStage5Popups(renderer, l5);
   if (l5.birdActive && assets.bird) {
     // The extra-life bird ($A6A6) flies in from the right with the bag.
