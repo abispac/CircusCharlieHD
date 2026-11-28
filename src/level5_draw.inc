@@ -204,7 +204,7 @@ void drawStage5Charlie(SDL_Renderer* renderer, const Assets& assets,
     // The tumble after a double bounce: six somersault frames.
     const int step = code - 0x95;
     drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
-                   step % 6, centerX, feetY, unit * 1.3F);
+                   step % 6, centerX, feetY, unit * 1.17F);
     return;
   }
   if (code == 0xad || code == 0xb1) {
@@ -212,9 +212,9 @@ void drawStage5Charlie(SDL_Renderer* renderer, const Assets& assets,
     // out, swapped by $A67A every 32 frames.  The Event 3 front cells (the
     // stretched and the half-risen bounce poses) are those two.
     // The painted drum's top surface sits about 20 units under its top edge.
-    const float cheerUnit = kStage2CharlieV4UnitsPerPixel * 0.9F * charlieScale;
-    drawStage2Pose(renderer, assets.stage3CharlieVertical, assets.stage3CharlieVerticalCells,
-                   code == 0xad ? 2 : 1, centerX,
+    const float cheerUnit = kStage2CharlieV4UnitsPerPixel * charlieScale;
+    drawStage2Pose(renderer, assets.stage3Charlie, assets.stage3CharlieCells,
+                   code == 0xad ? 11 : 10, centerX,
                    feetY + 3.0F * kLevel3RowScale + 20.0F, cheerUnit);
     return;
   }

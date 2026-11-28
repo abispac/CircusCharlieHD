@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -145,6 +147,7 @@ constexpr float kStage4CharlieVisualLift = 6.0F;
 constexpr float kBootFramesPerSecond = 30.0F;
 int gBootFrameCount = 1;
 int gBetweenFrameCount = 0;
+bool gRankingEnabled = true;   // off for replays, traces and recordings
 int bootDurationFrames() {
   return static_cast<int>((static_cast<float>(gBootFrameCount) / kBootFramesPerSecond) *
                               static_cast<float>(kBoardRefresh) +
@@ -719,6 +722,7 @@ enum class Scene {
   Goal,
   Tally,
   Complete,
+  PlayerChange,   // two players: wipe out, announce the next one, wipe in
 };
 
 enum class Level1RiderState : std::uint8_t {
@@ -793,8 +797,36 @@ constexpr std::array<int, 6> level1RiderCodes(Level1RiderState state) {
 #include "level5_types.inc"
 #include "level6_types.inc"
 
+// The score table of the cabinet: seven initials / event reached / score.
+constexpr int kRankingSize = 7;
+struct RankEntry {
+  char name[4];
+  int stage;
+  int score;
+};
+std::array<RankEntry, kRankingSize> defaultRanking() {
+  return {{{"CBR", 2, 19830}, {"CBX", 2, 11980}, {"GPZ", 2, 10900},
+           {"GSX", 1, 9900},  {"RGF", 1, 9200},  {"XJZ", 1, 8900},
+           {"RZR", 1, 7900}}};
+}
+
 struct Game {
   Scene scene = Scene::Boot;
+  // Two players alternate turns, each with his own run: score, lives, event
+  // and the board's progress.  The idle player's whole state waits in
+  // otherPlayer and is swapped in when the current one loses a Charlie.
+  bool twoPlayer = false;
+  int turnFrame = 0;                     // the turn change's frame counter
+  bool turnOpening = false;              // the first announcement: no switch
+  int currentPlayer = 0;                 // 0 = 1UP, 1 = 2UP
+  std::shared_ptr<Game> otherPlayer;
+  std::array<RankEntry, kRankingSize> ranking = defaultRanking();
+  std::string rankingPath;
+  bool nameEntry = false;      // the initials prompt after a ranking score
+  int nameRank = -1;
+  int namePos = 0;
+  char nameLetters[4] = {'A', 'A', 'A', 0};
+  int nameFrames = 0;
   Player player;
   std::vector<Hoop> hoops;
   std::vector<FirePot> firePots;
@@ -1019,7 +1051,8 @@ struct Game {
   int level2WalkAge = 0;      // HD animation: frames spent walking
   int level2JumpAge = 0;      // HD animation: frames spent in a jump
   int level4JumpAge = 0;      // the same for the balls
-  float charlieScale = 1.0F;  // [ and ] tune the painted Charlie's size; kept in charlie-scale.txt
+  std::array<float, 6> stageScale{1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F};  // U/D size per stage
+  float charlieScale = 1.0F;  // active stage's size (stageScale[selectedEvent]); U/D tune the painted Charlie's size; kept in charlie-scale.txt
   int charlieScaleNotice = 0; // frames left showing the size on screen
   int level4WalkAge = 0;
   int level2MonkeyAge = 0;    // HD animation: frames the monkeys have walked
@@ -1166,6 +1199,7 @@ struct Assets {
   SDL_Texture* bird = nullptr;
   SDL_Texture* rewardBag = nullptr;
   SDL_Texture* charlieLife = nullptr;
+  SDL_Texture* titleLogo = nullptr;
   SDL_Texture* extraCharlie = nullptr;
   SDL_Texture* goalPlatform = nullptr;
   SDL_Texture* finishRider = nullptr;
@@ -1345,14 +1379,23 @@ std::string charlieScalePath(const std::string& highScorePath) {
 void loadCharlieScale(const std::string& path, Game& game) {
   if (path.empty()) return;
   std::ifstream input(path);
+  std::array<float, 6> values = game.stageScale;
+  int count = 0;
   float value = 0.0F;
-  if (input >> value && value >= 0.5F && value <= 2.0F) game.charlieScale = value;
+  while (count < 6 && input >> value) {
+    if (value >= 0.5F && value <= 2.0F) values[static_cast<std::size_t>(count)] = value;
+    ++count;
+  }
+  // An old one-value file was a global size; only a full six-value file loads.
+  if (count == 6) game.stageScale = values;
 }
 
 void saveCharlieScale(const std::string& path, const Game& game) {
   if (path.empty()) return;
   std::ofstream output(path);
-  output << game.charlieScale << '\n';
+  for (std::size_t i = 0; i < game.stageScale.size(); ++i) {
+    output << game.stageScale[i] << (i + 1 < game.stageScale.size() ? ' ' : '\n');
+  }
 }
 
 void loadProgress(const std::string& path, Game& game) {
@@ -1384,6 +1427,96 @@ bool saveHighScore(const std::string& path, int highScore) {
   if (!output) return false;
   output << std::max(kDefaultHighScore, highScore) << '\n';
   return output.good();
+}
+
+std::string rankingFilePath(const std::string& highScorePath) {
+  if (highScorePath.empty()) return {};
+  return (std::filesystem::path(highScorePath).parent_path() / "ranking.txt").string();
+}
+
+// <prefs>/ranking.txt: one "NAM stage score" line per place.
+void loadRanking(Game& game) {
+  if (game.rankingPath.empty()) return;
+  std::ifstream input(game.rankingPath);
+  if (!input) return;
+  std::array<RankEntry, kRankingSize> table = defaultRanking();
+  int count = 0;
+  std::string name;
+  int stage = 0;
+  int score = 0;
+  while (count < kRankingSize && (input >> name >> stage >> score)) {
+    if (name.size() != 3 || stage < 1 || stage > 6 || score < 0 ||
+        score > 99999999) {
+      return;
+    }
+    std::memcpy(table[static_cast<std::size_t>(count)].name, name.c_str(), 4);
+    table[static_cast<std::size_t>(count)].stage = stage;
+    table[static_cast<std::size_t>(count)].score = score;
+    ++count;
+  }
+  if (count == kRankingSize) game.ranking = table;
+}
+
+bool saveRanking(const Game& game) {
+  if (game.rankingPath.empty()) return false;
+  std::ofstream output(game.rankingPath, std::ios::trunc);
+  if (!output) return false;
+  for (const RankEntry& entry : game.ranking) {
+    output << entry.name << ' ' << entry.stage << ' ' << entry.score << '\n';
+  }
+  return output.good();
+}
+
+// The place a finished game's score takes (0-based), or -1 when it misses
+// the table.
+int rankingPlaceFor(const Game& game, int score) {
+  if (score <= 0) return -1;
+  for (int place = 0; place < kRankingSize; ++place) {
+    if (score > game.ranking[static_cast<std::size_t>(place)].score) return place;
+  }
+  return -1;
+}
+
+void beginNameEntry(Game& game) {
+  const int place = rankingPlaceFor(game, game.score);
+  if (place < 0) return;
+  game.nameEntry = true;
+  game.nameRank = place;
+  game.namePos = 0;
+  game.nameLetters[0] = game.nameLetters[1] = game.nameLetters[2] = 'A';
+  game.nameFrames = 0;
+}
+
+void finishNameEntry(Game& game) {
+  if (!game.nameEntry) return;
+  const int place = std::clamp(game.nameRank, 0, kRankingSize - 1);
+  for (int index = kRankingSize - 1; index > place; --index) {
+    game.ranking[static_cast<std::size_t>(index)] =
+        game.ranking[static_cast<std::size_t>(index - 1)];
+  }
+  RankEntry& entry = game.ranking[static_cast<std::size_t>(place)];
+  std::memcpy(entry.name, game.nameLetters, 4);
+  entry.name[3] = 0;
+  entry.stage = std::clamp(game.selectedEvent + 1, 1, 6);
+  entry.score = game.score;
+  game.nameEntry = false;
+  saveRanking(game);
+}
+
+// Left/right (or up/down) turns the letter under the cursor; a jump or
+// START confirms it and moves on, and the third letter files the score.
+void nameEntryStep(Game& game, int direction) {
+  if (!game.nameEntry || direction == 0) return;
+  char& letter = game.nameLetters[game.namePos];
+  int value = (letter - 'A' + direction + 26) % 26;
+  letter = static_cast<char>('A' + value);
+  game.nameFrames = 0;
+}
+
+void nameEntryConfirm(Game& game) {
+  if (!game.nameEntry) return;
+  game.nameFrames = 0;
+  if (++game.namePos >= 3) finishNameEntry(game);
 }
 
 bool parseMode(std::string_view value, int& width, int& height) {
@@ -1707,12 +1840,13 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.propsFlare = loadAsset(renderer, "stage1-props-flare.png");
   assets.bird = loadAsset(renderer, "stage1-bird-sheet-v2.png");
   assets.rewardBag = loadAsset(renderer, "stage1-reward-bag.png");
-  assets.charlieLife = loadAsset(renderer, "stage1-charlie-life-v2.png");
+  assets.charlieLife = loadAsset(renderer, "stage1-charlie-life-v4.png");
+  assets.titleLogo = loadAsset(renderer, "title-logo-v1.png");
   assets.extraCharlie =
-      loadAsset(renderer, "stage1-extra-charlie-hang-v1.png");
+      loadAsset(renderer, "stage1-extra-charlie-hang-v2.png");
   assets.goalPlatform = loadAsset(renderer, "stage1-goal-platform-v4.png");
   assets.finishRider =
-      loadAsset(renderer, "stage1-finish-rider-v3.png");
+      loadAsset(renderer, "stage1-finish-rider-v4.png");
   assets.eventSelectProps =
       loadAsset(renderer, "event-select-props-v3.png");
   assets.eventSelectChosen =
@@ -1788,13 +1922,13 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.stage5CharlieFall = loadAsset(renderer, "stage5-charlie-fall-4-v1.png");
   assets.stage5CharlieSit = loadAsset(renderer, "stage5-charlie-sit-1-v6.png");
   assets.stage5CharlieSitCells = measureSheetCells("stage5-charlie-sit-1-v6.png", 1, 1);
-  assets.stage6CharlieHang = loadAsset(renderer, "stage6-charlie-hang-6-v3.png");
+  assets.stage6CharlieHang = loadAsset(renderer, "stage6-charlie-hang-6-v4.png");
   assets.stage6CharlieTumble = loadAsset(renderer, "stage6-charlie-tumble-6-v3.png");
   assets.stage6CharlieFloor = loadAsset(renderer, "stage6-charlie-floor-7-v2.png");
   assets.stage5CharlieRideCells = measureSheetCells("stage5-charlie-rope-ride-4-v5.png", 4, 1);
   assets.stage5CharlieLeapCells = measureSheetCells("stage5-charlie-jump-4-v6.png", 4, 1);
   assets.stage5CharlieFallCells = measureSheetCells("stage5-charlie-fall-4-v1.png", 4, 1);
-  assets.stage6CharlieHangCells = measureSheetCells("stage6-charlie-hang-6-v3.png", 6, 1);
+  assets.stage6CharlieHangCells = measureSheetCells("stage6-charlie-hang-6-v4.png", 6, 1);
   assets.stage6CharlieTumbleCells = measureSheetCells("stage6-charlie-tumble-6-v3.png", 6, 1);
   assets.stage6CharlieFloorCells = measureSheetCells("stage6-charlie-floor-7-v2.png", 7, 1);
   assets.stage6Tub = loadAsset(renderer, "stage6-tub-v2.png");
@@ -1811,9 +1945,9 @@ Assets loadAssets(SDL_Renderer* renderer) {
   assets.stage6Plank = loadAsset(renderer, "stage6-plank-v1.png");
   assets.stage6Lattice = loadAsset(renderer, "stage6-lattice-v1.png");
   assets.stage6Truss = loadAsset(renderer, "stage6-truss-v2.png");
-  assets.stage6Catcher = loadAsset(renderer, "stage6-catcher-3-v3.png");
+  assets.stage6Catcher = loadAsset(renderer, "stage6-catcher-3-v4.png");
   assets.stage6Girl = loadAsset(renderer, "stage6-girl-4-v2.png");
-  assets.stage6CatcherCells = measureSheetCells("stage6-catcher-3-v3.png", 3, 1);
+  assets.stage6CatcherCells = measureSheetCells("stage6-catcher-3-v4.png", 3, 1);
   assets.stage6GirlCells = measureSheetCells("stage6-girl-4-v2.png", 4, 1);
   assets.stage6Kiss = loadAsset(renderer, "stage6-kiss-6-v4.png");
   assets.stage6KissCells = measureSheetCells("stage6-kiss-6-v4.png", 6, 1);
@@ -1863,6 +1997,7 @@ void destroyAssets(Assets& assets) {
   if (assets.bird) SDL_DestroyTexture(assets.bird);
   if (assets.rewardBag) SDL_DestroyTexture(assets.rewardBag);
   if (assets.charlieLife) SDL_DestroyTexture(assets.charlieLife);
+  if (assets.titleLogo) SDL_DestroyTexture(assets.titleLogo);
   if (assets.extraCharlie) SDL_DestroyTexture(assets.extraCharlie);
   if (assets.goalPlatform) SDL_DestroyTexture(assets.goalPlatform);
   if (assets.finishRider) SDL_DestroyTexture(assets.finishRider);
@@ -2406,6 +2541,10 @@ const std::array<uint8_t, 7>& glyph(char character) {
   if (character == '.') return dot;
   if (character == '-') return dash;
   if (character == '!') return exclamation;
+  if (character == '@') {
+    static const std::array<uint8_t, 7> copyright{14, 17, 23, 21, 23, 17, 14};
+    return copyright;
+  }
   return blank;
 }
 
@@ -2854,6 +2993,10 @@ void confirmEventSelection(Game& game) {
 }
 
 void moveEventSelection(Game& game, int direction) {
+  if (game.nameEntry) {
+    nameEntryStep(game, direction);
+    return;
+  }
   if (game.scene != Scene::EventSelect || direction == 0) return;
   const int oldEvent = game.selectedEvent;
   const int step = direction < 0 ? -1 : 1;
@@ -2879,10 +3022,117 @@ bool startWithCredit(Game& game) {
   game.playCount.fill(0);
   game.selectUnlocked = false;
   game.selectContinuing = false;
+  game.twoPlayer = false;
+  game.currentPlayer = 0;
+  game.otherPlayer.reset();
   --game.credits;
   game.selectedEvent = 0;
   startGame(game);
   return true;
+}
+
+constexpr int kTurnOutEnd = 30;      // the picture is wiped to black, left to right
+constexpr int kTurnSwitch = 130;     // the announcement ends; the other board is in
+constexpr int kTurnEnd = 160;        // and wipes in from the left
+
+void enterPlayerChange(Game& game, bool alreadyBlack) {
+  game.scene = Scene::PlayerChange;
+  game.turnFrame = alreadyBlack ? kTurnOutEnd : 0;
+}
+
+// START 2 with two credits: both players begin Event 1 with three Charlies;
+// 1UP plays first and the turn passes when he loses one.
+bool startTwoPlayers(Game& game) {
+  if (game.credits < 2) return false;
+  if (game.scene == Scene::Attract || game.scene == Scene::GameOver) {
+    game.scene = Scene::Title;
+    game.titleIdleFrames = 0;
+  }
+  if (!startWithCredit(game)) return false;
+  --game.credits;
+  auto second = std::make_shared<Game>(game);
+  second->otherPlayer.reset();
+  second->twoPlayer = true;
+  second->currentPlayer = 1;
+  game.twoPlayer = true;
+  game.currentPlayer = 0;
+  game.otherPlayer = second;
+  // PLAYER 1 is announced before the game starts.
+  game.turnOpening = true;
+  enterPlayerChange(game, true);
+  return true;
+}
+
+void pressStartTwo(Game& game) {
+  if (game.nameEntry) return;
+  if (game.scene == Scene::Boot || game.scene == Scene::Title ||
+      game.scene == Scene::Attract || game.scene == Scene::GameOver) {
+    startTwoPlayers(game);
+  }
+}
+
+// Hands the board to the other player: his saved state comes back whole and
+// the cabinet-wide fields (credits, scores table, audio counters, ...) stay.
+void switchPlayer(Game& game) {
+  if (!game.twoPlayer || !game.otherPlayer) return;
+  std::shared_ptr<Game> waiting = game.otherPlayer;
+  auto leaving = std::make_shared<Game>(game);
+  leaving->otherPlayer.reset();
+  Game next = *waiting;
+  next.otherPlayer = leaving;
+  next.twoPlayer = true;
+  next.currentPlayer = 1 - game.currentPlayer;
+  next.scene = Scene::Playing;
+  next.turnFrame = game.turnFrame;
+  next.ranking = game.ranking;
+  next.rankingPath = game.rankingPath;
+  next.nameEntry = game.nameEntry;
+  next.nameRank = game.nameRank;
+  next.namePos = game.namePos;
+  std::memcpy(next.nameLetters, game.nameLetters, sizeof next.nameLetters);
+  next.nameFrames = game.nameFrames;
+  next.credits = game.credits;
+  next.highScore = game.highScore;
+  next.highScoreDirty = game.highScoreDirty;
+  next.debug = game.debug;
+  next.lionOnlyTest = game.lionOnlyTest;
+  next.randomState = game.randomState;
+  next.stageScale = game.stageScale;
+  next.charlieScale = game.charlieScale;
+  next.charlieScaleNotice = game.charlieScaleNotice;
+  next.bootFrame = game.bootFrame;
+  next.titleIdleFrames = game.titleIdleFrames;
+  next.attractClip = game.attractClip;
+  next.attractTick = game.attractTick;
+  next.attractFrameCount = game.attractFrameCount;
+  next.attractBetween = game.attractBetween;
+  next.eventSelectDurationFrames = game.eventSelectDurationFrames;
+  next.failPieceFrames = game.failPieceFrames;
+  next.crashDurationFrames = game.crashDurationFrames;
+  next.level1ShowerHoldFrames = game.level1ShowerHoldFrames;
+  next.level1BoardFrameByte = game.level1BoardFrameByte;
+  next.betweenAudioSerial = game.betweenAudioSerial;
+  next.level1ShowerAudioSerial = game.level1ShowerAudioSerial;
+  next.stage4BallCollisionAudioSerial = game.stage4BallCollisionAudioSerial;
+  next.jumpAudioSerial = game.jumpAudioSerial;
+  next.crashAudioSerial = game.crashAudioSerial;
+  next.extraCharlieAudioSerial = game.extraCharlieAudioSerial;
+  next.prizeBagAudioSerial = game.prizeBagAudioSerial;
+  next.hiddenCoinAudioSerial = game.hiddenCoinAudioSerial;
+  next.coinAudioSerial = game.coinAudioSerial;
+  next.eventSelectMoveAudioSerial = game.eventSelectMoveAudioSerial;
+  next.eventSelectConfirmAudioSerial = game.eventSelectConfirmAudioSerial;
+  next.stage3BounceAudioSerial = game.stage3BounceAudioSerial;
+  next.stage5SpringAudioSerial = game.stage5SpringAudioSerial;
+  next.stage6BounceAudioSerial = game.stage6BounceAudioSerial;
+  next.stage6GoalAudioSerial = game.stage6GoalAudioSerial;
+  next.stage6FloorAudioSerial = game.stage6FloorAudioSerial;
+  next.stage2HitAudioSerial = game.stage2HitAudioSerial;
+  next.floorFallAudioSerial = game.floorFallAudioSerial;
+  next.stage5FallAudioSerial = game.stage5FallAudioSerial;
+  next.stage3OverjumpAudioSerial = game.stage3OverjumpAudioSerial;
+  next.level3ShowerAudioSerial = game.level3ShowerAudioSerial;
+  game = std::move(next);
 }
 
 // One START button for the keyboard (1 or Enter) and the pad. On the event
@@ -2893,6 +3143,10 @@ bool startWithCredit(Game& game) {
 // to the event screen. With no credit the press is ignored, just like the
 // cabinet, so a stray key can't skip the video by accident.
 void pressStart(Game& game) {
+  if (game.nameEntry) {
+    nameEntryConfirm(game);
+    return;
+  }
   if (game.scene == Scene::EventSelect) {
     confirmEventSelection(game);
   } else if (game.scene == Scene::Attract || game.scene == Scene::GameOver) {
@@ -2916,6 +3170,7 @@ void restartAfterCrash(Game& game) {
   if (game.lives <= 0) {
     game.scene = Scene::GameOver;
     game.gameOverFrame = 0;
+    if (gRankingEnabled) beginNameEntry(game);
     return;
   }
   game.scene = Scene::Playing;
@@ -6176,7 +6431,8 @@ void updateLevel2(Game& game, const Uint8* keyboard, bool jumpPressed,
       game.level2Charlie.direction != 0) {
     ++game.level2WalkAge;
   }
-  if (game.level2Charlie.script == kLevel2ScriptJumping) {
+  if (game.level2Charlie.script == kLevel2ScriptJumping ||
+      game.level2Charlie.script == kLevel2ScriptGoalJump) {
     ++game.level2JumpAge;
   } else {
     game.level2JumpAge = 0;
@@ -7265,6 +7521,14 @@ void updateGame(Game& game, const Uint8* keyboard, bool jumpPressed,
   // reserved $2760 small/prize-ring record is admitted.
   ++game.level1BoardFrameByte;
 
+  if (game.scene == Scene::PlayerChange) {
+    const int frame = game.turnFrame + 1;
+    if (frame == kTurnSwitch && !game.turnOpening) switchPlayer(game);
+    game.turnFrame = frame;
+    game.scene = frame >= kTurnEnd ? Scene::Playing : Scene::PlayerChange;
+    if (frame >= kTurnEnd) game.turnOpening = false;
+    return;
+  }
   if (game.scene == Scene::Boot) {
     ++game.bootFrame;
     if (game.bootFrame >= bootDurationFrames()) {
@@ -7294,8 +7558,21 @@ void updateGame(Game& game, const Uint8* keyboard, bool jumpPressed,
     return;
   }
   if (game.scene == Scene::GameOver) {
+    if (game.nameEntry) {
+      // Waiting for the initials: thirty seconds idle files the letters as
+      // they stand.
+      if (++game.nameFrames >= 60 * 30) {
+        game.namePos = 2;
+        nameEntryConfirm(game);
+      }
+      return;
+    }
     if (++game.gameOverFrame >= kGameOverFrames) {
-      if (game.credits > 0) {
+      if (game.twoPlayer && game.otherPlayer && game.otherPlayer->lives > 0) {
+        enterPlayerChange(game, true);   // the other player still has his turn
+      } else if (game.credits > 0) {
+        game.twoPlayer = false;
+        game.otherPlayer.reset();
         game.scene = Scene::Title;
         game.titleIdleFrames = 0;
       } else {
@@ -7370,6 +7647,11 @@ void updateGame(Game& game, const Uint8* keyboard, bool jumpPressed,
       if (game.selectedEvent == 5 && game.scene == Scene::Playing) {
         level6Init(game);
         syncLevel6World(game);
+      }
+      // Two players: the turn passes to the other one while he has Charlies.
+      if (game.twoPlayer && game.otherPlayer && game.scene == Scene::Playing &&
+          game.otherPlayer->lives > 0) {
+        enterPlayerChange(game, false);
       }
     }
     return;
@@ -7547,6 +7829,22 @@ RenderSurface buildRenderSurface(SDL_Renderer* renderer, SDL_Window* window,
     surface.width = std::min(surface.width, gRenderWidth);
     surface.height = std::min(surface.height, gRenderHeight);
   }
+  // A low-resolution render is shown at a whole-number zoom (black borders
+  // for the rest): a fractional zoom makes some source pixels wider than
+  // others, which reads as blur and shimmering text on a real monitor.
+  if (surface.height <= 320) {
+    const int shownWidth = rotated ? surface.height : surface.width;
+    const int shownHeight = rotated ? surface.width : surface.height;
+    const int zoom = std::max(
+        1, std::min(outputWidth / shownWidth, outputHeight / shownHeight));
+    const int boxWidth = shownWidth * zoom;
+    const int boxHeight = shownHeight * zoom;
+    const int destWidth = rotated ? boxHeight : boxWidth;
+    const int destHeight = rotated ? boxWidth : boxHeight;
+    surface.destination = SDL_Rect{(outputWidth - destWidth) / 2,
+                                   (outputHeight - destHeight) / 2,
+                                   destWidth, destHeight};
+  }
   surface.texture = SDL_CreateTexture(
       renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
       surface.width, surface.height);
@@ -7674,7 +7972,8 @@ void drawMarqueeBand(SDL_Renderer* renderer, bool lowDetail,
 // landmark rather than wallpaper, standing from the top of the stands
 // (`top`) to the grass (`bottom`), in every event with the crowd wall.
 void drawElephantDoors(SDL_Renderer* renderer, SDL_Texture* door, float cameraX,
-                       float top, float bottom) {
+                       float top, float bottom, int firstDoor = 0,
+                       float spacingWorld = 0.0F) {
   if (!door) return;
   int doorWidth = 0;
   int doorHeight = 0;
@@ -7682,11 +7981,13 @@ void drawElephantDoors(SDL_Renderer* renderer, SDL_Texture* door, float cameraX,
   const float height = bottom - top;
   const float width = height * static_cast<float>(doorWidth) /
                       static_cast<float>(std::max(1, doorHeight));
-  const float spacing = kElephantDoorSpacingColumns * kSourceToWorldX;
+  const float spacing = spacingWorld > 0.0F
+                            ? spacingWorld
+                            : kElephantDoorSpacingColumns * kSourceToWorldX;
   const float first = kElephantDoorColumn * kSourceToWorldX;
   const int from = static_cast<int>(std::floor((cameraX - width - first) / spacing));
   const int to = static_cast<int>(std::ceil((cameraX + kWorldWidth + width - first) / spacing));
-  for (int k = std::max(0, from); k <= to; ++k) {
+  for (int k = std::max(firstDoor, from); k <= to; ++k) {
     const float x = first + static_cast<float>(k) * spacing - cameraX;
     const SDL_FRect destination{x - width * 0.5F, top, width, height};
     SDL_RenderCopyF(renderer, door, nullptr, &destination);
@@ -7697,7 +7998,8 @@ void drawElephantDoors(SDL_Renderer* renderer, SDL_Texture* door, float cameraX,
 // under the grass (the cabinet has none): the crowd at `scaleY` units per
 // painting row from `top`, then the grass strip stretched to the bottom.
 void drawArenaBand(SDL_Renderer* renderer, SDL_Texture* arena, SDL_Texture* door,
-                   float cameraX, float top, float scaleY) {
+                   float cameraX, float top, float scaleY, int firstDoor = 0,
+                   float doorSpacing = 0.0F) {
   int textureWidth = 0;
   int textureHeight = 0;
   SDL_QueryTexture(arena, nullptr, nullptr, &textureWidth, &textureHeight);
@@ -7717,7 +8019,8 @@ void drawArenaBand(SDL_Renderer* renderer, SDL_Texture* arena, SDL_Texture* door
     SDL_RenderCopyF(renderer, arena, &crowd, &crowdDst);
     SDL_RenderCopyF(renderer, arena, &grass, &grassDst);
   }
-  drawElephantDoors(renderer, door, cameraX, top, crowdBottom);
+  drawElephantDoors(renderer, door, cameraX, top, crowdBottom, firstDoor,
+                    doorSpacing);
 }
 
 void drawBackdrop(SDL_Renderer* renderer, float cameraX, bool lowDetail,
@@ -7749,7 +8052,13 @@ void drawBackdrop(SDL_Renderer* renderer, float cameraX, bool lowDetail,
         0, grassSourceTop, textureWidth,
         std::max(1, grassSourceBottom - grassSourceTop)};
     const float tileWidth = static_cast<float>(kWorldWidth);
-    const float scroll = std::fmod(cameraX, tileWidth);
+    // Snap the scroll to whole render pixels: a fractional offset resamples the
+    // painted grass every frame, which shimmers and looks blurry at 240x320.
+    const float pixelStep = gRenderHeight > 0
+        ? static_cast<float>(kWorldHeight) / static_cast<float>(std::min(gRenderHeight, kWorldHeight))
+        : 0.0F;
+    float scroll = std::fmod(cameraX, tileWidth);
+    if (pixelStep > 0.0F) scroll = std::round(scroll / pixelStep) * pixelStep;
     for (int tile = -1; tile <= 1; ++tile) {
       const float tileX = static_cast<float>(tile) * tileWidth - scroll;
       const SDL_FRect crowdDestination{
@@ -8141,8 +8450,11 @@ void drawFinishRider(SDL_Renderer* renderer, SDL_Texture* finishTexture,
   // The finish composite is larger than the running pose in MAME. Frame
   // 003329 measures about 16% larger than the old render while the regular
   // runner already matches, so only this non-gameplay presentation is scaled.
-  constexpr float kFinishWidth = 134.0F;
-  constexpr float kFinishHeight = 141.0F;
+  // The v4 composite (cartoon lion, 412x635 cells) is drawn 129 units tall at
+  // its own aspect, so neither the lion nor Charlie is squeezed.
+  constexpr float kFinishHeight = 129.0F;
+  const float kFinishWidth = kFinishHeight * static_cast<float>(cellWidth) /
+                             static_cast<float>(std::max(textureHeight, 1));
   const float landingProgress = std::clamp(
       static_cast<float>(goalFrame) / 18.0F, 0.0F, 1.0F);
   const float arrivalX = (1.0F - landingProgress) * -26.0F;
@@ -8564,7 +8876,7 @@ void drawBurningRider(SDL_Renderer* renderer, float screenX, float groundY,
   const SDL_Rect source{frame * cellWidth, 0, cellWidth, textureHeight};
   constexpr std::array<float, 4> kFrameBottoms{
       458.0F, 458.0F, 458.0F, 458.0F};
-  const float kBurnWidth = 148.0F * sizeScale;
+  const float kBurnWidth = 114.0F * sizeScale;
   const float burnHeight =
       kBurnWidth * static_cast<float>(textureHeight) /
       static_cast<float>(cellWidth);
@@ -8663,8 +8975,15 @@ void drawHud(SDL_Renderer* renderer, const Game& game,
            color(0, 0, 0, 248));
   drawHudBulbs(renderer);
 
-  drawText(renderer, "1UP", 12.0F, kHudTop + 8.0F, 1.35F,
-           color(255, 230, 34));
+  drawText(renderer, game.twoPlayer && game.currentPlayer == 1 ? "2UP" : "1UP",
+           12.0F, kHudTop + 8.0F, 1.35F, color(255, 230, 34));
+  if (game.twoPlayer && game.otherPlayer) {
+    // The waiting player's score, small, in the free corner.
+    drawText(renderer, game.currentPlayer == 0 ? "2UP" : "1UP", 338.0F,
+             kHudTop + 8.0F, 1.1F, color(170, 150, 40));
+    drawText(renderer, std::to_string(game.otherPlayer->score), 384.0F,
+             kHudTop + 8.0F, 1.1F, color(190, 190, 190));
+  }
   const int displayedPlayerScore =
       (game.scene == Scene::Title || game.scene == Scene::EventSelect)
           ? game.highScore
@@ -8734,8 +9053,8 @@ void drawCoinWaitingScreen(SDL_Renderer* renderer, const Game& game,
     drawText(renderer, prompt, kWorldWidth * 0.5F, 246.0F,
              game.credits > 0 ? 2.25F : 2.8F, promptColor, true);
   }
-  drawText(renderer, "ONE PLAYER ONLY", kWorldWidth * 0.5F, 315.0F,
-           2.25F, color(42, 216, 69), true);
+  drawText(renderer, game.credits >= 2 ? "1 OR 2 PLAYERS" : "ONE PLAYER ONLY",
+           kWorldWidth * 0.5F, 315.0F, 2.25F, color(42, 216, 69), true);
   drawText(renderer, "1ST BONUS AFTER 20000 PTS", kWorldWidth * 0.5F,
            433.0F, 1.55F, color(67, 201, 255), true);
   drawText(renderer, "AND BONUS EVERY 70000 PTS", kWorldWidth * 0.5F,
@@ -8758,6 +9077,42 @@ void drawGameOverScreen(SDL_Renderer* renderer, const Game& game,
   Game hudGame = game;
   hudGame.lives = 0;
   drawHud(renderer, hudGame, assets.charlieLife);
+  if (game.nameEntry) {
+    const bool blink = (game.nameFrames / 20) % 2 == 0;
+    if (game.twoPlayer) {
+      drawText(renderer, "PLAYER " + std::to_string(game.currentPlayer + 1),
+               kWorldWidth * 0.5F, 226.0F, 1.8F, color(255, 224, 63), true);
+    }
+    drawText(renderer, "GAME OVER", kWorldWidth * 0.5F, 262.0F, 3.2F,
+             color(255, 64, 64), true);
+    drawText(renderer, "SCORE " + std::to_string(game.score), kWorldWidth * 0.5F,
+             322.0F, 1.8F, color(255, 230, 38), true);
+    static const char* const places[kRankingSize] = {"1ST", "2ND", "3RD", "4TH",
+                                                     "5TH", "6TH", "7TH"};
+    drawText(renderer,
+             std::string("YOU ARE ") + places[std::clamp(game.nameRank, 0, kRankingSize - 1)],
+             kWorldWidth * 0.5F, 366.0F, 2.2F, color(67, 201, 255), true);
+    drawText(renderer, "ENTER YOUR INITIALS", kWorldWidth * 0.5F, 420.0F, 1.8F,
+             color(42, 216, 69), true);
+    for (int index = 0; index < 3; ++index) {
+      const float x = kWorldWidth * 0.5F - 70.0F + static_cast<float>(index) * 70.0F;
+      const bool active = index == game.namePos;
+      const SDL_Color letterColor =
+          active ? (blink ? color(255, 255, 255) : color(255, 224, 63))
+                 : color(255, 224, 63);
+      drawText(renderer, std::string(1, game.nameLetters[index]), x, 470.0F, 5.0F,
+               letterColor, true);
+      fillRect(renderer, x - 18.0F, 515.0F, 36.0F, 4.0F,
+               active ? color(255, 255, 255) : color(120, 120, 120));
+    }
+    drawText(renderer, "LEFT RIGHT CHANGE  JUMP SET", kWorldWidth * 0.5F, 548.0F,
+             1.25F, color(150, 150, 170), true);
+    return;
+  }
+  if (game.twoPlayer) {
+    drawText(renderer, "PLAYER " + std::to_string(game.currentPlayer + 1),
+             kWorldWidth * 0.5F, 262.0F, 1.8F, color(255, 224, 63), true);
+  }
   const bool visible = (game.gameOverFrame / 30) % 2 == 0;
   if (visible) {
     drawText(renderer, "GAME OVER", kWorldWidth * 0.5F, 300.0F, 3.2F,
@@ -9356,6 +9711,23 @@ void drawStage2Charlie(SDL_Renderer* renderer, const Game& game,
                    kStage2CharlieV4UnitsPerPixel * game.charlieScale);
     return;
   }
+  if (charlie.script == kLevel2ScriptGoalJump && assets.stage6CharlieTumble &&
+      assets.stage2CharlieJump) {
+    // Like the pony's finish in Stage 5: Charlie somersaults onto the goal
+    // (the six roll cells over the forty frames of the board's first cells),
+    // then lands with his arms up for the hold.
+    if (pose >= 4) {
+      drawStage2Pose(renderer, assets.stage2CharlieJump,
+                     assets.stage2CharlieJumpCells, 5, centerX, feetY,
+                     kStage2CharlieV4UnitsPerPixel * game.charlieScale);
+    } else {
+      frame = std::min(5, game.level2JumpAge * 6 / 40);
+      drawStage2Pose(renderer, assets.stage6CharlieTumble,
+                     assets.stage6CharlieTumbleCells, frame, centerX, feetY,
+                     27.0F * kLevel3RowScale / 222.0F * 1.17F * game.charlieScale);
+    }
+    return;
+  }
   if (charlie.script == kLevel2ScriptJumping && assets.stage2CharlieJump) {
     // The 57-frame arc over the ten jump frames: crouch, launch, tuck, land.
     frame = std::min(9, game.level2JumpAge * 10 / 57);
@@ -9373,7 +9745,16 @@ void drawStage2Charlie(SDL_Renderer* renderer, const Game& game,
       case kLevel2ScriptGoalJump:                                   // $E9D8 the flip
         frame = (pose % 6) == 5 ? kArmsUp : kTuck;
         break;
-      case kLevel2ScriptCheer: frame = pose & 1 ? kStand : kArmsUp; break;   // $EAAA
+      case kLevel2ScriptCheer:                                      // $EAAA
+        // The same front-view celebration as Stages 3, 4 and 5.
+        if (assets.stage3Charlie && assets.stage3CharlieCells.valid()) {
+          drawStage2Pose(renderer, assets.stage3Charlie, assets.stage3CharlieCells,
+                         pose & 1 ? 10 : 11, centerX, feetY,
+                         kStage2CharlieV4UnitsPerPixel * game.charlieScale);
+          return;
+        }
+        frame = pose & 1 ? kStand : kArmsUp;
+        break;
       case kLevel2ScriptFallen: frame = kFallen; break;             // $EA9E
       default:                                                      // $E9FF standing
         // The script's three cells are the balance wobble: upright, then
@@ -10096,9 +10477,17 @@ void drawStage4Scene(SDL_Renderer* renderer, const Game& game,
         return;
       }
       case kLevel4ScriptGoalJump:       // $E9D8: the flip onto the stand, then arms up
-        drawStage2Pose(renderer, assets.stage2CharliePoses, assets.stage2CharliePosesCells,
-                       pose >= 5 ? kArmsUp : kTuck, playerX, feetY,
-                       kStage4CharlieV4UnitsPerPixel * game.charlieScale);
+        // The same somersault as the pony's finish in Stage 5: the six roll
+        // cells over the forty frames before the hold, then arms up.
+        if (pose >= 5 || !assets.stage6CharlieTumble) {
+          drawStage2Pose(renderer, assets.stage2CharlieJump, assets.stage2CharlieJumpCells,
+                         5, playerX, feetY, kStage4CharlieV4UnitsPerPixel * game.charlieScale);
+        } else {
+          drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
+                         std::min(5, game.level4JumpAge * 6 / 40), playerX, feetY,
+                         27.0F * kLevel3RowScale / 222.0F * 1.17F * (80.0F / 74.0F) *
+                             game.charlieScale);
+        }
         return;
       case kLevel4ScriptFallen:
         drawStage2Pose(renderer, assets.stage2CharliePoses, assets.stage2CharliePosesCells,
@@ -10121,21 +10510,20 @@ void drawStage4Scene(SDL_Renderer* renderer, const Game& game,
       }
     }
   }
-  if (charlie.script == kLevel4ScriptCheer && assets.stage6CharlieFloor) {
+  if (charlie.script == kLevel4ScriptCheer && assets.stage3Charlie) {
     // On the goal stand: the $EAAA cheer alternates two cells every sixteen
     // frames; his shoes stand on the platform's top.
     const float feetY = level4RowToY(0xb4) + 6.0F;
     const bool armsUp = (std::max(charlie.pose, 0) & 1) == 0;
-    // The stage-4 cells draw him 133 units tall on the ball; the standing
-    // atlases are about 230 px for the same figure.
-    const float unit = 96.0F / 230.0F;
-    if (armsUp) {
-      drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
-                     2, playerX, feetY, unit);
-    } else {
-      drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
-                     4, playerX, feetY, unit);
-    }
+    // The same front-view celebration as Stages 2, 3 and 5, drawn about as
+    // tall as Charlie stands on the goal stand.
+    const int cheerFrame = armsUp ? 11 : 10;
+    const SheetCells& cc = assets.stage3CharlieCells;
+    const float unit = cc.valid() && cc.bounds[11].h > 0
+        ? 96.0F / static_cast<float>(cc.bounds[11].h) * game.charlieScale
+        : kStage2CharlieV4UnitsPerPixel * game.charlieScale;
+    drawStage2Pose(renderer, assets.stage3Charlie, assets.stage3CharlieCells,
+                   cheerFrame, playerX, feetY, unit);
     return;
   }
   drawSheetFrame(renderer, assets.stage4Charlie, 4, 3, frame, playerX,
@@ -10267,9 +10655,137 @@ void drawBootScreen(SDL_Renderer* renderer, const Game& game,
   }
 }
 
+// The two screens the cabinet shows between the demos, drawn live in HD:
+// the title with the falling stars, then the score table.
+constexpr int kBetweenLiveFrames = 267;          // 8.9 s, the old footage's length
+constexpr int kBetweenTitleTicks = 330;           // 5.5 s of 60 Hz board ticks
+
+void drawAttractTop(SDL_Renderer* renderer, const Game& game,
+                    const Assets& assets, double timeSeconds) {
+  fillRect(renderer, 0.0F, 0.0F, kWorldWidth, kWorldHeight, color(0, 0, 0));
+  if (assets.marquee) {
+    const SDL_FRect marqueeDestination{
+        0.0F, 0.0F, static_cast<float>(kWorldWidth), kMarqueeHeight};
+    SDL_RenderCopyF(renderer, assets.marquee, nullptr, &marqueeDestination);
+    drawReddishMarqueeSky(renderer);
+  }
+  drawFerrisWheel(renderer, assets.ferrisWheel, assets.ferrisGondola, timeSeconds);
+  drawZeppelinBonus(renderer, -1);
+  Game hudGame = game;
+  hudGame.scene = Scene::Title;       // the panel shows the high score twice
+  drawHud(renderer, hudGame, assets.charlieLife);
+}
+
+void drawStar(SDL_Renderer* renderer, float cx, float cy, float radius,
+              float angle, SDL_Color value) {
+  std::array<SDL_Vertex, 10> points{};
+  for (int index = 0; index < 10; ++index) {
+    const float r = (index & 1) != 0 ? radius * 0.45F : radius;
+    const float a = angle + static_cast<float>(index) * 3.14159265F / 5.0F;
+    points[static_cast<std::size_t>(index)].position = {cx + std::sin(a) * r,
+                                                         cy - std::cos(a) * r};
+    points[static_cast<std::size_t>(index)].color = value;
+  }
+  std::array<SDL_Vertex, 30> triangles{};
+  for (int index = 0; index < 10; ++index) {
+    triangles[static_cast<std::size_t>(index * 3)].position = {cx, cy};
+    triangles[static_cast<std::size_t>(index * 3)].color = value;
+    triangles[static_cast<std::size_t>(index * 3 + 1)] =
+        points[static_cast<std::size_t>(index)];
+    triangles[static_cast<std::size_t>(index * 3 + 2)] =
+        points[static_cast<std::size_t>((index + 1) % 10)];
+  }
+  SDL_RenderGeometry(renderer, nullptr, triangles.data(), 30, nullptr, 0);
+}
+
+void drawTitleStarsScreen(SDL_Renderer* renderer, const Game& game,
+                          const Assets& assets, double timeSeconds) {
+  drawAttractTop(renderer, game, assets, timeSeconds);
+  const int tick = game.attractTick;
+  // Red, then blue, then white stars, as on the cabinet.
+  const SDL_Color starColor = tick < 110 ? color(255, 80, 40)
+                              : tick < 220 ? color(45, 100, 255)
+                                           : color(255, 255, 255);
+  const float top = 175.0F;
+  const float height = kWorldHeight - top - 30.0F;
+  for (int index = 0; index < 34; ++index) {
+    const std::uint32_t h = static_cast<std::uint32_t>(index) * 2654435761U + 12345U;
+    const float x = static_cast<float>(h % 460U) + 10.0F;
+    const float speed = 0.35F + static_cast<float>((h >> 9) % 100U) * 0.012F;
+    const float phase = static_cast<float>((h >> 16) % 1000U) / 1000.0F * height;
+    const float y = top + std::fmod(phase + static_cast<float>(tick) * speed, height);
+    const float radius = 9.0F + static_cast<float>((h >> 4) % 10U);
+    drawStar(renderer, x + std::sin(static_cast<float>(tick) * 0.03F + static_cast<float>(index)) * 8.0F,
+             y, radius, static_cast<float>(tick) * 0.05F * ((index & 1) ? 1.0F : -1.0F),
+             starColor);
+  }
+  if (assets.titleLogo) {
+    int logoWidth = 0;
+    int logoHeight = 0;
+    SDL_QueryTexture(assets.titleLogo, nullptr, nullptr, &logoWidth, &logoHeight);
+    const float width = 410.0F;
+    const float logoH = width * static_cast<float>(logoHeight) /
+                        static_cast<float>(std::max(1, logoWidth));
+    const float bob = std::sin(static_cast<float>(tick) * 0.06F) * 3.0F;
+    const SDL_FRect destination{(kWorldWidth - width) * 0.5F, 270.0F + bob, width, logoH};
+    SDL_RenderCopyF(renderer, assets.titleLogo, nullptr, &destination);
+  }
+  const bool promptVisible = (tick / 30) % 2 == 0;
+  if (promptVisible) {
+    drawText(renderer, game.credits > 0 ? "PRESS START BUTTON" : "INSERT COIN",
+             kWorldWidth * 0.5F, 520.0F, 2.2F, color(255, 224, 63), true);
+  }
+  drawText(renderer, "KONAMI", kWorldWidth * 0.5F, 570.0F, 1.7F,
+           color(255, 255, 255), true);
+  drawText(renderer, "@ KONAMI 1984", kWorldWidth * 0.5F, 598.0F, 1.7F,
+           color(255, 255, 255), true);
+}
+
+void drawRankingScreen(SDL_Renderer* renderer, const Game& game,
+                       const Assets& assets, double timeSeconds,
+                       int highlightPlace) {
+  drawAttractTop(renderer, game, assets, timeSeconds);
+  drawText(renderer, "SCORE RANKING", kWorldWidth * 0.5F, 205.0F, 2.6F,
+           color(67, 201, 255), true);
+  static const char* const places[kRankingSize] = {"1ST", "2ND", "3RD", "4TH",
+                                                   "5TH", "6TH", "7TH"};
+  const std::array<SDL_Color, kRankingSize> colors{
+      color(255, 48, 48), color(255, 224, 63), color(42, 216, 69),
+      color(67, 201, 255), color(67, 201, 255), color(67, 201, 255),
+      color(67, 201, 255)};
+  for (int place = 0; place < kRankingSize; ++place) {
+    const RankEntry& entry = game.ranking[static_cast<std::size_t>(place)];
+    const float y = 270.0F + static_cast<float>(place) * 42.0F;
+    SDL_Color value = colors[static_cast<std::size_t>(place)];
+    if (place == highlightPlace && ((game.attractTick / 20) & 1) != 0) {
+      value = color(255, 255, 255);
+    }
+    const float scale = 2.3F;
+    drawText(renderer, places[place], 52.0F, y, scale, value);
+    drawText(renderer, entry.name, 150.0F, y, scale, value);
+    std::ostringstream stage;
+    stage << std::setw(2) << std::setfill('0') << entry.stage;
+    drawText(renderer, stage.str(), 262.0F, y, scale, value);
+    const std::string score = std::to_string(entry.score);
+    const float inkWidth = (static_cast<float>(score.size() - 1U) * 6.0F + 5.0F) * scale;
+    drawText(renderer, score, 430.0F - inkWidth, y, scale, value);
+  }
+  drawText(renderer, "@ KONAMI 1984", kWorldWidth * 0.5F, 590.0F, 1.7F,
+           color(255, 255, 255), true);
+}
+
 // One clip frame at a time, decoded as it comes up: the frames are the
 // playfield itself, so they fill the canvas.
-void drawAttractFrame(SDL_Renderer* renderer, const Game& game, const Assets& assets) {
+void drawAttractFrame(SDL_Renderer* renderer, const Game& game, const Assets& assets,
+                      double timeSeconds) {
+  if (game.attractBetween) {
+    if (game.attractTick < kBetweenTitleTicks) {
+      drawTitleStarsScreen(renderer, game, assets, timeSeconds);
+    } else {
+      drawRankingScreen(renderer, game, assets, timeSeconds, -1);
+    }
+    return;
+  }
   const int fps = game.attractBetween ? kBetweenFps : kAttractFps;
   const int frame = std::min(game.attractFrameCount - 1,
                              game.attractTick * fps / static_cast<int>(kBoardRefresh));
@@ -10300,9 +10816,64 @@ void drawAttractFrame(SDL_Renderer* renderer, const Game& game, const Assets& as
   }
 }
 
+void renderSceneInner(SDL_Renderer* renderer, const Game& game,
+                      const RenderSurface& surface, const Assets& assets,
+                      double timeSeconds, double interpolation);
+
+// Two players: the picture is wiped to black from the left, PLAYER n is
+// announced, and the other player's picture wipes in from the left.
 void renderScene(SDL_Renderer* renderer, const Game& game,
                  const RenderSurface& surface, const Assets& assets,
                  double timeSeconds, double interpolation) {
+  renderSceneInner(renderer, game, surface, assets, timeSeconds, interpolation);
+  if (game.scene != Scene::PlayerChange) return;
+  const int frame = game.turnFrame;
+  const float width = static_cast<float>(kWorldWidth);
+  const float height = static_cast<float>(kWorldHeight);
+  // The announcement stage: the top, the crowd and the empty grass, with the
+  // incoming player's panel and PLAYER n over it.
+  const auto drawAnnouncement = [&]() {
+    const bool incomingIsCurrent = game.turnOpening || frame >= kTurnSwitch;
+    Game panel = incomingIsCurrent || !game.otherPlayer ? game : *game.otherPlayer;
+    panel.credits = game.credits;
+    panel.highScore = game.highScore;
+    panel.twoPlayer = true;
+    panel.currentPlayer = incomingIsCurrent ? game.currentPlayer : 1 - game.currentPlayer;
+    panel.otherPlayer.reset();
+    panel.scene = Scene::Playing;
+    drawBackdrop(renderer, 0.0F, false, assets, panel, timeSeconds, false);
+    drawHud(renderer, panel, assets.charlieLife);
+    drawText(renderer, "PLAYER " + std::to_string(panel.currentPlayer + 1),
+             width * 0.5F, 400.0F, 3.4F, color(255, 224, 63), true);
+  };
+  const auto clipTo = [&](float left, float right) {
+    // Logical world coordinates; the renderer scale maps them to pixels.
+    SDL_Rect clip{static_cast<int>(left), 0, static_cast<int>(right - left) + 1,
+                  static_cast<int>(height)};
+    SDL_RenderSetClipRect(renderer, &clip);
+  };
+  if (frame < kTurnOutEnd) {
+    // Wiped from the left: the announcement stage replaces the picture.
+    clipTo(0.0F, width * static_cast<float>(frame) / kTurnOutEnd);
+    if (frame > 0) drawAnnouncement();
+    SDL_RenderSetClipRect(renderer, nullptr);
+    return;
+  }
+  if (frame < kTurnSwitch) {
+    drawAnnouncement();
+    return;
+  }
+  const float progress = static_cast<float>(frame - kTurnSwitch) /
+                         static_cast<float>(kTurnEnd - kTurnSwitch);
+  const float edge = width * std::min(1.0F, progress);
+  clipTo(edge, width);
+  drawAnnouncement();
+  SDL_RenderSetClipRect(renderer, nullptr);
+}
+
+void renderSceneInner(SDL_Renderer* renderer, const Game& game,
+                      const RenderSurface& surface, const Assets& assets,
+                      double timeSeconds, double interpolation) {
   const bool lowDetail = surface.height <= 320;
   if (game.scene == Scene::Boot) {
     drawBootScreen(renderer, game, assets);
@@ -10314,7 +10885,7 @@ void renderScene(SDL_Renderer* renderer, const Game& game,
     return;
   }
   if (game.scene == Scene::Attract) {
-    drawAttractFrame(renderer, game, assets);
+    drawAttractFrame(renderer, game, assets, timeSeconds);
     return;
   }
   if (game.scene == Scene::GameOver) {
@@ -10497,6 +11068,25 @@ int main(int argc, char** argv) {
   Assets assets = loadAssets(renderer);
   AudioEngine audio;
   loadAudio(audio);
+  if (!options.recordDir.empty()) {
+    // Recording: take the keyboard focus and give the player three seconds
+    // to get ready before the stage starts.
+    SDL_RaiseWindow(window);
+    for (int count = 3; count >= 1; --count) {
+      std::cout << "Empieza en " << count << " ...\n" << std::flush;
+      const Uint32 until = SDL_GetTicks() + 1000;
+      while (SDL_GetTicks() < until) {
+        SDL_Event ignored;
+        while (SDL_PollEvent(&ignored)) {}
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        SDL_RenderPresent(renderer);
+        SDL_RaiseWindow(window);
+        SDL_Delay(16);
+      }
+    }
+    std::cout << "YA!\n" << std::flush;
+  }
 
   SDL_GameController* controller = nullptr;
   for (int index = 0; index < SDL_NumJoysticks(); ++index) {
@@ -10509,12 +11099,24 @@ int main(int argc, char** argv) {
   Game game;
   const std::string highScorePath = highScoreMemoryPath();
   game.highScore = loadHighScore(highScorePath);
+  game.rankingPath = rankingFilePath(highScorePath);
+  loadRanking(game);
+  gRankingEnabled = options.replayPath.empty() && options.tracePath.empty() &&
+                    options.recordDir.empty() && options.capturePath.empty();
+  if (const char* testScore = std::getenv("CIRCUS_TEST_NAME")) {
+    // Test hook: open the initials prompt as if a game had just ended.
+    game.score = std::atoi(testScore);
+    game.lives = 0;
+    game.scene = Scene::GameOver;
+    game.gameOverFrame = 0;
+    beginNameEntry(game);
+  }
   gBootFrameCount = std::max(1, countFrames([](int frame) {
     std::array<char, 64> name{};
     std::snprintf(name.data(), name.size(), "boot/boot-%04d.png", frame);
     return std::string(name.data());
   }));
-  gBetweenFrameCount = countFrames(betweenFramePath);
+  gBetweenFrameCount = kBetweenLiveFrames;   // the title and ranking are drawn live
   const std::string progressPath = progressMemoryPath(highScorePath);
   const std::string charlieScaleFile = charlieScalePath(highScorePath);
   if (options.replayPath.empty()) loadCharlieScale(charlieScaleFile, game);
@@ -11222,6 +11824,7 @@ int main(int argc, char** argv) {
   }
 
   while (running) {
+    game.charlieScale = game.stageScale[static_cast<std::size_t>(std::clamp(game.selectedEvent, 0, 5))];
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_QUIT) {
@@ -11245,14 +11848,18 @@ int main(int argc, char** argv) {
           insertCoin(game);
         } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_START) {
           pressStart(game);
-        } else if (game.scene == Scene::EventSelect &&
+        } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
+          pressStartTwo(game);
+        } else if ((game.scene == Scene::EventSelect || game.nameEntry) &&
                    event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
           moveEventSelection(game, -1);
-        } else if (game.scene == Scene::EventSelect &&
+        } else if ((game.scene == Scene::EventSelect || game.nameEntry) &&
                    event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
           moveEventSelection(game, 1);
         } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
-          if (game.scene == Scene::EventSelect) {
+          if (game.nameEntry) {
+            nameEntryConfirm(game);
+          } else if (game.scene == Scene::EventSelect) {
             confirmEventSelection(game);
           } else {
             jumpQueued = true;
@@ -11264,6 +11871,10 @@ int main(int argc, char** argv) {
         // Holding U or D keeps resizing Charlie.
         switch (event.key.keysym.sym) {
           case SDLK_ESCAPE:
+            if (game.nameEntry) {
+              game.namePos = 2;
+              nameEntryConfirm(game);
+            }
             if (game.scene == Scene::GameOver) {
               game.scene = Scene::Title;
               game.titleIdleFrames = 0;
@@ -11282,11 +11893,20 @@ int main(int argc, char** argv) {
           case SDLK_1:
             pressStart(game);
             break;
+          case SDLK_2:
+            pressStartTwo(game);
+            break;
           case SDLK_LEFT:
             moveEventSelection(game, -1);
             break;
           case SDLK_RIGHT:
             moveEventSelection(game, 1);
+            break;
+          case SDLK_UP:
+            if (game.nameEntry) nameEntryStep(game, 1);
+            break;
+          case SDLK_DOWN:
+            if (game.nameEntry) nameEntryStep(game, -1);
             break;
           case SDLK_5:
           case SDLK_c:
@@ -11295,7 +11915,9 @@ int main(int argc, char** argv) {
             break;
           case SDLK_SPACE:
           case SDLK_z:
-            if (game.scene == Scene::EventSelect) {
+            if (game.nameEntry) {
+              nameEntryConfirm(game);
+            } else if (game.scene == Scene::EventSelect) {
               confirmEventSelection(game);
             } else {
               jumpQueued = true;
@@ -11317,9 +11939,10 @@ int main(int argc, char** argv) {
           case SDLK_u:
           case SDLK_d:
             // U grows and D shrinks the painted Charlie by 2% a press, 50%-200%.
-            game.charlieScale = std::clamp(
-                game.charlieScale * (event.key.keysym.sym == SDLK_u ? 1.02F : 1.0F / 1.02F),
-                0.5F, 2.0F);
+            game.stageScale[static_cast<std::size_t>(std::clamp(game.selectedEvent, 0, 5))] =
+                std::clamp(game.charlieScale * (event.key.keysym.sym == SDLK_u ? 1.02F : 1.0F / 1.02F),
+                           0.5F, 2.0F);
+            game.charlieScale = game.stageScale[static_cast<std::size_t>(std::clamp(game.selectedEvent, 0, 5))];
             game.charlieScaleNotice = 150;
             saveCharlieScale(charlieScaleFile, game);
             break;
@@ -12166,7 +12789,8 @@ int main(int argc, char** argv) {
     if (game.charlieScaleNotice > 0) {
       --game.charlieScaleNotice;
       std::array<char, 40> note{};
-      std::snprintf(note.data(), note.size(), "CHARLIE SIZE %d%%",
+      std::snprintf(note.data(), note.size(), "STAGE %d SIZE %d%%",
+                    std::clamp(game.selectedEvent, 0, 5) + 1,
                     static_cast<int>(std::lround(game.charlieScale * 100.0F)));
       const float sx = static_cast<float>(surface.destination.w) / kWorldWidth;
       const float sy = static_cast<float>(surface.destination.h) / kWorldHeight;

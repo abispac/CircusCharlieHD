@@ -11,3 +11,7 @@ dist/
 _backups/
 _to_delete/
 *.psd
+
+# MAME local config
+cfg/
+*.inp

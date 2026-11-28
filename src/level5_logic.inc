@@ -615,7 +615,9 @@ void syncLevel5World(Game& game) {
   const Level5& l5 = game.level5;
   const int page = (l5.scroll >> 8) & 0xff;
   const int low = l5.scroll & 0xff;
-  const int progress = page * 256 + ((256 - low) & 0xff);
+  // low == 0 is a full 256 columns into the page, not 0: masking made the
+  // camera jump back a page for one frame whenever the scroll hit it.
+  const int progress = page * 256 + (256 - low);
   const float scale = kWorldWidth / 224.0F;
   game.cameraX = static_cast<float>(progress) * scale;
   game.player.position = {static_cast<float>(progress + l5.chCol) * scale,

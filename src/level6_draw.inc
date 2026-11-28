@@ -29,7 +29,7 @@ constexpr float kHandsRowOffset = 1.0F;
 // The v3 hang set (Gemini, art/source/incoming/charlie-hang-sheet-gemini-01.jpeg)
 // is 594 px from fists to toes; at 31 rows his body keeps the size of the
 // other Event 6 poses with the arms added on top.
-constexpr float kCharlieHangUnit = 31.0F * kLevel3RowScale / 594.0F * 1.35F;
+constexpr float kCharlieHangUnit = 31.0F * kLevel3RowScale / 594.0F * 1.12F;
 constexpr float kCharlieStandUnit = 27.0F * kLevel3RowScale / 222.0F;
 // U / D resize Charlie here too; drawStage6Scene copies game.charlieScale.
 inline float gUserScale = 1.0F;
@@ -76,11 +76,11 @@ inline void drawCharlie(SDL_Renderer* renderer, const Assets& assets, int code,
   const float centerX = (static_cast<float>(col) + 2.0F) * scale;
   const float feetY = level3RowToY(static_cast<float>(row) + 32.0F);
   // The floor, jump and tumble art is drawn at the hanging Charlie's scale.
-  const float unit = kCharlieStandUnit * gUserScale * 1.3F;
+  const float unit = kCharlieStandUnit * gUserScale * 1.17F;
   if (code >= 0x95 && code <= 0xac) {
     // The finale's tumble: six somersault frames, 24 rows across.
     drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
-                   (code - 0x95) % 6, centerX + 2.0F * scale, feetY - 4.0F, unit * 1.15F);
+                   (code - 0x95) % 6, centerX + 2.0F * scale, feetY - 4.0F, unit * 1.15F * 0.75F);
     return;
   }
   switch (code) {
@@ -111,7 +111,7 @@ inline void drawCharlie(SDL_Renderer* renderer, const Assets& assets, int code,
       // Airborne after a release: tucked, 16 rows tall around the record.
       drawStage2Pose(renderer, assets.stage6CharlieTumble, assets.stage6CharlieTumbleCells,
                      1, centerX, level3RowToY(static_cast<float>(row) + 20.0F),
-                     unit * 1.0F);
+                     unit * 0.75F);
       return;
     case 0x29:
       drawStage2Pose(renderer, assets.stage6CharlieFloor, assets.stage6CharlieFloorCells,
@@ -427,9 +427,21 @@ void drawStage6Scene(SDL_Renderer* renderer, const Game& game,
     SDL_QueryTexture(assets.arena, nullptr, nullptr, &textureWidth, &textureHeight);
     const int sourceTop = static_cast<int>(
         static_cast<float>(textureHeight) * kArenaContentSourceTop);
+    // The camera swings out and back with the trapeze, which reads as Charlie
+    // going round the tent.  The first elephant door leaves off the left edge
+    // and must not slide back in from the left on the return swing; the next
+    // one comes round from the right (about a screen and a half further on),
+    // so the first door is retired for good once it has scrolled off (until a
+    // new run starts).
+    static bool firstDoorGone = false;
+    static int lastHdFrame = 0;
+    if (l.hdFrame < lastHdFrame) firstDoorGone = false;
+    lastHdFrame = l.hdFrame;
+    if (camera > 330.0F) firstDoorGone = true;
     drawArenaBand(renderer, assets.arena, assets.elephantDoor, camera, railY,
                   (kWorldHeight - railY) * 1.14F /
-                      static_cast<float>(textureHeight - sourceTop));
+                      static_cast<float>(textureHeight - sourceTop),
+                  firstDoorGone ? 1 : 0, 1000.0F);
   } else {
     fillRect(renderer, 0.0F, railY, kWorldWidth, kWorldHeight - railY, color(36, 142, 49));
   }
@@ -560,7 +572,21 @@ void drawStage6Scene(SDL_Renderer* renderer, const Game& game,
       const float scale = kSourceToWorldX;
       const float standing = static_cast<float>(cells.bounds[0].h);   // her full height
       const float unit = l6draw::kPartnerRows * kLevel3RowScale / standing;
-      const float centerX = (static_cast<float>(rd(l, 0x2776)) + 2.0F) * scale;
+      float centerX = (static_cast<float>(rd(l, 0x2776)) + 2.0F) * scale;
+      // Landing on the plank's edge would leave her standing on air: keep the
+      // painted pair's whole width over the plank (columns $E0 - 59 .. $E0 - 13).
+      if (rd(l, 0x20df) == 0 &&
+          static_cast<std::size_t>(cell) < cells.bounds.size()) {
+        const SDL_Rect& b = cells.bounds[static_cast<std::size_t>(cell)];
+        const float mid = static_cast<float>(cell * cells.cellWidth + cells.cellWidth / 2);
+        const float leftExtent = (mid - static_cast<float>(b.x)) * unit * 0.9F;
+        const float rightExtent = (static_cast<float>(b.x + b.w) - mid) * unit * 0.9F;
+        const float plankLeft = (static_cast<float>(rd(l, 0x20e0)) - 59.0F) * scale;
+        const float plankRight = (static_cast<float>(rd(l, 0x20e0)) - 13.0F) * scale;
+        const float lo = plankLeft + leftExtent;
+        const float hi = plankRight - rightExtent;
+        if (lo <= hi) centerX = std::clamp(centerX, lo, hi);
+      }
       const float feetY = level3RowToY(static_cast<float>(rd(l, 0x2774)) + 32.0F);
       const SDL_Rect source{cell * cells.cellWidth, 0, cells.cellWidth, cells.cellHeight};
       const float w = static_cast<float>(cells.cellWidth) * unit;

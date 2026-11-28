@@ -31,8 +31,16 @@ round gets harder, like the board. On the second and fourth visit the
 trampolines chain straight into the water round. Play counts and the
 unlock are saved between runs; credits last only for the current session.
 
-The high score and the play counts live in SDL's per-user preferences
-folder (`high-score.txt`, `progress.txt`). The first extra life comes at
+Two players alternate: insert two coins and press `2` (Back/Select-style
+buttons work too). When a player loses a life the picture wipes out left to
+right, "PLAYER n" is announced, and the next player's screen wipes in.
+
+The attract loop also shows the HD title screen with the stars and the
+top-7 ranking. Beat a score on the table and you enter your initials
+(arrows to pick a letter, jump to confirm); the ranking is saved between runs.
+
+The high score, ranking and play counts live in SDL's per-user preferences
+folder (`high-score.txt`, `ranking.txt`, `progress.txt`). The first extra life comes at
 20,000 points and another every 70,000 after that.
 
 ### Controls
@@ -40,7 +48,8 @@ folder (`high-score.txt`, `progress.txt`). The first extra life comes at
 | Key | Action |
 | --- | --- |
 | `5` or `C` | insert a coin |
-| `1` or `Enter` | START |
+| `1` or `Enter` | START (1 player) |
+| `2` | START, two players alternating (needs 2 credits) |
 | `Left` / `Right` | move; on the pony, change pace; on the trapeze, pump the swing |
 | `U` / `D` | grow / shrink the painted Charlie 2 % a press (remembered) |
 | `Space` or `Z` | jump / release the bar |

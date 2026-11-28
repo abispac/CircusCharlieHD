@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 SDL_VERSION=2.30.11
 IMG_VERSION=2.8.8
-CXX=x86_64-w64-mingw32-g++
+CXX=x86_64-w64-mingw32-g++-posix
 SDK=build-win/sdk
 OUT=dist/CircusCharlieHD-windows-x64
 
@@ -35,7 +35,7 @@ fi
 S="$SDK/SDL2-$SDL_VERSION/x86_64-w64-mingw32"
 I="$SDK/SDL2_image-$IMG_VERSION/x86_64-w64-mingw32"
 FLAGS=(-std=c++20 -O2 -DNDEBUG -Isrc "-I$S/include/SDL2" "-I$I/include/SDL2")
-LIBS=("-L$S/lib" "-L$I/lib" -lmingw32 -lSDL2main -lSDL2 -lSDL2_image -static-libgcc -static-libstdc++)
+LIBS=("-L$S/lib" "-L$I/lib" -lmingw32 -lSDL2main -lSDL2 -lSDL2_image -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -44,6 +44,7 @@ echo "Compiling CircusCharlieHD.exe"
 echo "Compiling CircusCharlieHD-console.exe"
 "$CXX" "${FLAGS[@]}" src/main.cpp -o "$OUT/CircusCharlieHD-console.exe" "${LIBS[@]}" -mconsole
 cp "$S/bin/SDL2.dll" "$I/bin/SDL2_image.dll" "$OUT/"
+cp /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll "$OUT/" 2>/dev/null || true
 cp -R assets "$OUT/assets"
 cp -R dist-extras/windows/. "$OUT/"
 
