@@ -80,6 +80,17 @@ circus_charlie_hd --event 4                       # jump straight to an event
 A 15 kHz arcade monitor shows 640 × 480 interlaced; never send it a scan
 rate it does not support. `--help` lists every option.
 
+### The Stage 1 end-of-course pots glitch
+
+The original board has a quirk at the end of Event 1: fire pots can get stuck
+at the left edge and reappear next to the podium. It is reproduced exactly.
+`docs/diagnostics/level1-replay/` holds a MAME capture of a run that triggers it;
+watch it play in the native game with:
+
+```sh
+circus_charlie_hd --replay docs/diagnostics/level1-replay/stage1-end-pots-glitch-state.csv --replay-course-offset 0xfd --replay-coin-selector 1 --replay-frame-byte 0xfd
+```
+
 ## Build from source
 
 ```sh

@@ -37,7 +37,7 @@ def main() -> None:
                         int(m['course_state_20bc'], 16)),
                        (int(r['course_index']), int(r['course_state']))),
             'score': (int(m['score_bcd_20a0']), int(r['score'])),
-            'scene_playing': (3, int(r['scene'])),
+            'scene_playing': (5, int(r['scene'])),
         }
         status = int(m['object_26d0_status'], 16)
         checks['hoop_26d0'] = ((status != 0, int(m['object_26d0_x88'], 16) if status else 0),

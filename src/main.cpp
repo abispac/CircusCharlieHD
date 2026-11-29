@@ -1162,6 +1162,12 @@ struct RenderSurface {
   int width = 0;
   int height = 0;
   SDL_Rect destination{0, 0, 0, 0};
+  // Low-resolution modes draw the scene at twice the size first and shrink it
+  // 2:1 with a linear filter (a clean 2x2 average), which removes the shimmer
+  // and jagged edges of drawing the art straight at 240 x 320.
+  SDL_Texture* superTexture = nullptr;
+  int superWidth = 0;
+  int superHeight = 0;
 };
 
 // The opaque bounds of every cell of a sprite sheet, measured when the sheet
@@ -7788,6 +7794,7 @@ int gRenderHeight = 640;
 RenderSurface buildRenderSurface(SDL_Renderer* renderer, SDL_Window* window,
                                  int rotation, RenderSurface oldSurface) {
   if (oldSurface.texture) SDL_DestroyTexture(oldSurface.texture);
+  if (oldSurface.superTexture) SDL_DestroyTexture(oldSurface.superTexture);
 
   int outputWidth = 0;
   int outputHeight = 0;
@@ -7852,6 +7859,16 @@ RenderSurface buildRenderSurface(SDL_Renderer* renderer, SDL_Window* window,
     SDL_SetTextureScaleMode(
         surface.texture,
         surface.height <= 320 ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+  }
+  if (surface.texture && surface.height <= 320) {
+    surface.superWidth = surface.width * 2;
+    surface.superHeight = surface.height * 2;
+    surface.superTexture = SDL_CreateTexture(
+        renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
+        surface.superWidth, surface.superHeight);
+    if (surface.superTexture) {
+      SDL_SetTextureScaleMode(surface.superTexture, SDL_ScaleModeLinear);
+    }
   }
   return surface;
 }
@@ -12706,12 +12723,28 @@ int main(int argc, char** argv) {
         static_cast<double>(frequency);
     const double interpolation = accumulator / kFixedDt;
 
-    SDL_SetRenderTarget(renderer, surface.texture);
-    SDL_RenderSetViewport(renderer, nullptr);
-    SDL_RenderSetScale(renderer,
-                       static_cast<float>(surface.width) / kWorldWidth,
-                       static_cast<float>(surface.height) / kWorldHeight);
-    renderScene(renderer, game, surface, assets, timeSeconds, interpolation);
+    if (surface.superTexture) {
+      RenderSurface big = surface;
+      big.texture = surface.superTexture;
+      big.width = surface.superWidth;
+      big.height = surface.superHeight;
+      SDL_SetRenderTarget(renderer, surface.superTexture);
+      SDL_RenderSetViewport(renderer, nullptr);
+      SDL_RenderSetScale(renderer,
+                         static_cast<float>(big.width) / kWorldWidth,
+                         static_cast<float>(big.height) / kWorldHeight);
+      renderScene(renderer, game, big, assets, timeSeconds, interpolation);
+      SDL_RenderSetScale(renderer, 1.0F, 1.0F);
+      SDL_SetRenderTarget(renderer, surface.texture);
+      SDL_RenderCopy(renderer, surface.superTexture, nullptr, nullptr);
+    } else {
+      SDL_SetRenderTarget(renderer, surface.texture);
+      SDL_RenderSetViewport(renderer, nullptr);
+      SDL_RenderSetScale(renderer,
+                         static_cast<float>(surface.width) / kWorldWidth,
+                         static_cast<float>(surface.height) / kWorldHeight);
+      renderScene(renderer, game, surface, assets, timeSeconds, interpolation);
+    }
 
     const bool recordingScene = game.scene == Scene::Playing ||
                                 game.scene == Scene::Crashed || game.scene == Scene::Goal;
@@ -12855,6 +12888,7 @@ int main(int argc, char** argv) {
     std::cerr << "High score could not be saved.\n";
   }
   if (surface.texture) SDL_DestroyTexture(surface.texture);
+  if (surface.superTexture) SDL_DestroyTexture(surface.superTexture);
   if (controller) SDL_GameControllerClose(controller);
   destroyAudio(audio);
   destroyAssets(assets);
