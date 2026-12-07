@@ -42,6 +42,16 @@ dylibbundler -od -b \
   -d "$APP/Contents/Frameworks" \
   -p @executable_path/../Frameworks >/dev/null
 
+# Homebrew's sdl2 is sdl2-compat now: it loads SDL3 at run time, so
+# dylibbundler cannot see the dependency. Ship libSDL3 beside it.
+if strings "$APP/Contents/Frameworks/libSDL2-2.0.0.dylib" | grep -q "libSDL3.dylib"; then
+  SDL3="$(brew --prefix sdl3)/lib/libSDL3.0.dylib"
+  [ -f "$SDL3" ] || { echo "sdl3 not found: brew install sdl3" >&2; exit 1; }
+  cp -L "$SDL3" "$APP/Contents/Frameworks/libSDL3.dylib"
+  chmod u+w "$APP/Contents/Frameworks/libSDL3.dylib"
+  install_name_tool -id @loader_path/libSDL3.dylib "$APP/Contents/Frameworks/libSDL3.dylib"
+fi
+
 if [ "$IDENTITY" = "-" ]; then
   codesign --force --deep --sign - "$APP"
   echo "Ad-hoc signed (set SIGN_IDENTITY to use a Developer ID certificate)"
